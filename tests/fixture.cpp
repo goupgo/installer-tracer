@@ -10,8 +10,9 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
         if(argc!=3||!validKey(argv[2]))return 2;
         W key=argv[2],mode=argv[1],folder=L"IT-Test-"+key;
         fs::path base=fs::temp_directory_path()/folder;
-        if(!fs::is_directory(base)||!std::set<W>{L"main",L"B",L"C",L"noise",L"fast",L"child"}.count(mode))return 3;
+        if(!fs::is_directory(base)||!std::set<W>{L"main",L"B",L"C",L"noise",L"fast",L"child",L"linger"}.count(mode))return 3;
         writeFile(base/(mode+L".marker"));
+        if(mode==L"linger"){Sleep(1800);writeFile(base/L"later.marker");}
         if(mode==L"main"){
             for(int i=0;i<10;i++){
                 fs::path dir=base/(L"Nhóm "+num(i));

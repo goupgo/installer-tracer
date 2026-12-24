@@ -88,7 +88,9 @@ inline int collect(DWORD ui,const W &key){
         sendMsg(pipe.h,{L"done",num(p.EventsLost),num(p.RealTimeBuffersLost),num(trace.dropped+router.dropped),
             num(trace.bad),num(router.unmatched),num(router.cut),num(trace.excluded),num(router.found),num(trace.verified),
             num(trace.processResult),num(requested)});
-        next(2);return 0;
+        auto ackUntil=Clock::now()+1500ms;
+        while(Clock::now()<ackUntil&&readMsg(pipe.h,m)==0)Sleep(10);
+        return 0;
     }catch(const std::exception&e){
         trace.stop();sendMsg(pipe.h,{L"error",widen(e.what())});Sleep(200);return 22;
     }

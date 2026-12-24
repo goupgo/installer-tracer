@@ -15,18 +15,45 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Compile native tests
+      - name: Compile application and fixtures
         shell: pwsh
-        run: ./build.ps1 -OnlyTests
+        id: build
+        run: |
+          Write-Host "VERSION: $([Environment]::OSVersion.Version) / pwsh $($PSVersionTable.PSVersion)"
+          ./build.ps1
       - name: Portable model and private export
         shell: pwsh
         run: ./bin/model.exe
       - name: Twenty independent captures
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: ./bin/windows.exe fast
+      - name: Database, session boundaries and rescan
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: ./bin/windows.exe lifecycle
       - name: Check real ETW with disposable fixtures
-        if: ${{ !cancelled() && hashFiles('bin/windows.exe') != '' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: |
           ./bin/windows.exe
           if ($LASTEXITCODE) { throw "Windows integration result $LASTEXITCODE" }
+      - name: Identify unsigned evaluation binary
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $hash=(Get-FileHash bin/InstallTracker.exe -Algorithm SHA256).Hash
+          Write-Host "SHA256 $hash"
+          "$hash  InstallTracker.exe" | Set-Content bin/SHA256SUMS -Encoding ascii
+          Copy-Item LICENSE bin/LICENSE
+      - name: Keep evaluation build for inspection, including failed tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: InstallTracker-evaluation-win-x64
+          path: |
+            bin/InstallTracker.exe
+            bin/LICENSE
+            bin/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14

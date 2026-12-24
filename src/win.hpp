@@ -30,6 +30,7 @@
 #pragma comment(lib,"shell32")
 #pragma comment(lib,"ole32")
 #pragma comment(lib,"user32")
+#pragma comment(lib,"uuid")
 namespace it {
 inline bool validKey(const W&s){return s.size()==36&&s.find_first_not_of(L"abcdefABCDEF0123456789-")==W::npos;}
 namespace fs=std::filesystem;

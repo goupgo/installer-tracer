@@ -49,7 +49,7 @@ struct Selection {
         w.dwUnionChoice=WTD_CHOICE_FILE;w.pFile=&f;w.dwStateAction=WTD_STATEACTION_VERIFY;
         w.dwProvFlags=WTD_CACHE_ONLY_URL_RETRIEVAL|WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT;
         GUID action=WINTRUST_ACTION_GENERIC_VERIFY_V2;
-        auto result=WinVerifyTrust(INVALID_HANDLE_VALUE,&action,&w);
+        auto result=WinVerifyTrust(reinterpret_cast<HWND>(INVALID_HANDLE_VALUE),&action,&w);
         if(result==ERROR_SUCCESS)sign=L"Đã xác minh ngoại tuyến";
         else if(result==TRUST_E_NOSIGNATURE)sign=L"Chưa ký";
         else if(result==CRYPT_E_REVOCATION_OFFLINE||result==CERT_E_REVOCATION_FAILURE||result==CRYPT_E_NO_REVOCATION_CHECK)sign=L"Không đủ dữ liệu ngoại tuyến";
@@ -63,7 +63,7 @@ struct Selection {
                 publisher=buf;
             }
         }
-        w.dwStateAction=WTD_STATEACTION_CLOSE;WinVerifyTrust(INVALID_HANDLE_VALUE,&action,&w);
+        w.dwStateAction=WTD_STATEACTION_CLOSE;WinVerifyTrust(reinterpret_cast<HWND>(INVALID_HANDLE_VALUE),&action,&w);
         if(publisher.empty())publisher=L"Chưa rõ";
     }
     explicit Selection(const W&input,const std::atomic<bool>*cancel=nullptr){

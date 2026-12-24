@@ -1,4 +1,4 @@
-#include "../src/inspect.hpp"
+#include "../src/engine.hpp"
 #include "../src/session.hpp"
 #include <iostream>
 using namespace it;
@@ -18,6 +18,45 @@ struct Fixture {
         std::error_code ec;fs::remove_all(base,ec);
     }
 };
+int lifecycle(const W&fixture){
+    Fixture f;
+    auto root=f.base/L"Private";privateFolder(root,true);
+    auto p=root/(guid()+L".itdb");
+    std::vector<Row> rows;
+    {
+        Database db(p,true);
+        rows.push_back({file,L"Tạo",L"test.txt",L"",ok,direct,L"private",L"1",0,4});
+        db.save(rows,0);
+    }
+    Report r;r.read(p);
+    if(!r.partial||r.rows.size()!=1||r.rows[0].fields()!=rows[0].fields())return 20;
+    auto saved=writeReports(root,rows,true,true);
+    if(!fs::exists(saved/L"report.html")||!fs::exists(saved/L"report.json"))return 21;
+    std::cout<<"T12 partial database readable and T14 report write passed\n";
+    Snapshot before;before.capture();
+    {
+        Session s([&](Row row){rows.emplace_back(std::move(row));});
+        s.prepare();
+        bool failed=false;
+        try{Trace other(GetCurrentProcessId());other.start();}catch(...){failed=true;}
+        if(!failed)return 22;
+        s.launch(fixture,L"linger "+f.key);
+        auto until=Clock::now()+4s;
+        while(Clock::now()<until&&!fs::exists(f.base/L"linger.marker")){s.pump();Sleep(10);}
+        s.stop();s.stop();
+        bool running=WaitForSingleObject(s.target.h,0)==WAIT_TIMEOUT;
+        if(!running||WaitForSingleObject(s.target.h,5000)!=WAIT_OBJECT_0||!fs::exists(f.base/L"later.marker")||
+            s.stats.empty()||s.stats[8]!=L"1"||s.stats[9]!=L"1"||s.stats[7]==L"0")return 23;
+    }
+    Snapshot after;after.capture();before.compare(after,rows);
+    reconcile(rows);
+    std::cout<<"T12 name conflict, T18 independent completion and T21 double stop passed\n";
+    Row marker{file,L"Tạo",(f.base/L"later.marker").wstring(),L"",ok,direct};
+    r.rows={marker};reconcile(r.rows);fs::remove(f.base/L"later.marker");r.rescan();
+    if(r.rows.size()!=2||r.rows.back().result!=L"Đã mất")return 24;
+    std::cout<<"T16 offline rescan passed\n";
+    return 0;
+}
 int fastTest(const W&fixture){
     int valid=0;
     for(int i=0;i<20;i++){
@@ -42,6 +81,7 @@ int wmain(int argc,wchar_t**argv){
         Fixture f;
         auto fixture=(fs::path(exe()).parent_path()/L"fixture.exe").wstring();
         Selection selected(fixture);if(!selected.same()||selected.hash.size()!=64)return 11;selected.lock.reset();
+        if(argc==2&&W(argv[1])==L"lifecycle")return lifecycle(fixture);
         if(argc==2&&W(argv[1])==L"fast")return fastTest(fixture);
         std::vector<Row> rows;
         Session s([&](Row r){rows.emplace_back(std::move(r));});

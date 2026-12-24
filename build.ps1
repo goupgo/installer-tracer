@@ -14,3 +14,4 @@ function Build-Program($src,$name,$subsystem) {
 Build-Program tests/fixture.cpp fixture WINDOWS
 Build-Program tests/windows.cpp windows CONSOLE
 Build-Program tests/model.cpp model CONSOLE
+if (!$OnlyTests) { Build-Program src/app.cpp InstallTracker WINDOWS }
