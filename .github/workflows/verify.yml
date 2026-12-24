@@ -1,0 +1,25 @@
+name: Verify InstallTracker
+on:
+  push:
+    branches: [main, feature/install-tracker]
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compile native tests
+        shell: pwsh
+        run: ./build.ps1 -OnlyTests
+      - name: Check real ETW with disposable fixtures
+        shell: pwsh
+        run: |
+          ./bin/windows.exe
+          if ($LASTEXITCODE) { throw "Windows integration result $LASTEXITCODE" }

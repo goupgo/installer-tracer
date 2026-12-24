@@ -1,0 +1,77 @@
+#include "../src/session.hpp"
+#include <iostream>
+using namespace it;
+struct Fixture {
+    W key=guid(),folder=L"IT-Test-"+key,sub=L"Software\\"+folder;
+    fs::path base=fs::temp_directory_path()/folder;
+    HKEY hk=nullptr;
+    Fixture(){
+        if(!fs::create_directory(base))throw std::runtime_error("create");
+        DWORD disp=0;
+        if(RegCreateKeyExW(HKEY_CURRENT_USER,sub.c_str(),0,nullptr,REG_OPTION_VOLATILE,KEY_ALL_ACCESS,nullptr,&hk,&disp)||disp!=1)throw std::runtime_error("key");
+        DWORD zero=0;
+        for(int i=20;i<25;i++)if(RegSetValueExW(hk,(L"Giá trị "+num(i)).c_str(),0,REG_DWORD,(BYTE*)&zero,4))throw std::runtime_error("seed");
+    }
+    ~Fixture(){
+        RegCloseKey(hk);RegDeleteKeyW(HKEY_CURRENT_USER,sub.c_str());
+        std::error_code ec;fs::remove_all(base,ec);
+    }
+};
+int wmain(int argc,wchar_t**argv){
+    try{
+        int role=special(argc,argv);if(role>=0)return role;
+        CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+        Fixture f;
+        auto fixture=(fs::path(exe()).parent_path()/L"fixture.exe").wstring();
+        std::vector<Row> rows;
+        Session s([&](Row r){rows.emplace_back(std::move(r));});
+        s.prepare();std::cout<<"Readiness mask 7. Network enabled "<<s.network<<std::endl;
+        s.launch(fixture,L"main "+f.key);
+        auto noise=startExe(fixture,L"noise "+f.key,false,SW_HIDE);
+        auto limit=Clock::now()+12s;
+        while(Clock::now()<limit&&!fs::exists(f.base/L"C.marker")){s.pump();Sleep(25);}
+        for(int i=0;i<20;i++){s.pump();Sleep(25);}
+        s.stop();s.stop();
+        DWORD rc=999;GetExitCodeProcess(s.target.h,&rc);
+        int actual=0,values=0;
+        for(auto &p:fs::recursive_directory_iterator(f.base))if(p.path().extension()==L".dat")++actual;
+        for(DWORD i=0;i<25;i++){
+            DWORD v=0,n=4;
+            if(!RegQueryValueExW(f.hk,i?(L"Giá trị "+num(i)).c_str():L"",nullptr,nullptr,(BYTE*)&v,&n)&&v==i)++values;
+        }
+        std::set<W> created,removed,moved,written,keys,markers;
+        int procs=0,denied=0,allSet=0,opens=0;bool noiseAttributed=false;
+        for(auto &r:rows){
+            if(r.group==proc&&r.action==L"Mở")procs++;
+            if(r.group==file){
+                opens++;
+                if(r.name.find(f.key)==W::npos)continue;
+                W name=leaf(r.name);
+                if(name==L"noise.marker")noiseAttributed=true;
+                if(r.result!=ok)continue;
+                if(name.ends_with(L".marker"))markers.insert(name);
+                if(!name.ends_with(L".dat"))continue;
+                if(r.action==L"Tạo")created.insert(name);
+                if(r.action==L"Xóa")removed.insert(name);
+                if(r.action==L"Đổi tên"&&r.other.find(L"renamed")!=W::npos)moved.insert(name);
+                if(r.action==L"Ghi")written.insert(name);
+            }
+            if(r.group==reg&&r.action==L"Đặt giá trị"){
+                ++allSet;
+                if(r.result==L"Bị từ chối")++denied;
+                if(lower(r.name).find(lower(f.key))!=W::npos&&r.result==ok)keys.insert(r.other);
+            }
+        }
+        std::cout<<"Fixture exit "<<rc<<" actual files "<<actual<<" registry "<<values
+            <<"\nObserved procs "<<procs<<" file ops "<<opens<<" creates "<<created.size()<<" writes "<<written.size()
+            <<" removes "<<removed.size()<<" renames "<<moved.size()<<" markers "<<markers.size()
+            <<" noise "<<noiseAttributed<<" sets "<<allSet<<" key values "<<keys.size()<<" denied "<<denied<<std::endl;
+        std::wcout<<L"Loss ETW/buffers/queue/decode/unmatched/cut/own/root/stopped/result/requested ";
+        for(size_t i=1;i<s.stats.size();i++)std::wcout<<s.stats[i]<<L" ";
+        std::wcout<<std::endl;
+        if(rc||actual!=90||values!=25||!fs::exists(f.base/L"C.marker")||!fs::exists(f.base/L"noise.marker"))return 3;
+        if(s.stats.empty()||s.stats[8]!=L"1"||s.stats[9]!=L"1"||s.stats[1]!=L"0"||s.stats[2]!=L"0"||s.stats[3]!=L"0")return 4;
+        if(procs!=3||markers.size()!=3||noiseAttributed||created.size()!=100||written.size()!=100||removed.size()!=10||moved.size()!=5||keys.size()!=25||denied!=1)return 5;
+        return 0;
+    }catch(const std::exception&e){std::cerr<<"Test exception "<<e.what()<<std::endl;return 1;}
+}

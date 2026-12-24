@@ -1,0 +1,15 @@
+param([switch]$OnlyTests)
+$ErrorActionPreference='Stop'
+Set-Location $PSScriptRoot
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (!$vs) { throw 'Visual Studio with Desktop C++ and a Windows SDK is required' }
+Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+New-Item -ItemType Directory -Force bin | Out-Null
+function Build-Program($src,$name,$subsystem) {
+    & cl.exe /nologo /O2 /MT /EHsc /std:c++20 /utf-8 /W3 /permissive- /guard:cf /DUNICODE /D_UNICODE "/Fobin\$name.obj" "/Febin\$name.exe" $src /link /DYNAMICBASE /NXCOMPAT "/SUBSYSTEM:$subsystem"
+    if ($LASTEXITCODE) { throw "Compilation failed for $name" }
+}
+Build-Program tests/fixture.cpp fixture CONSOLE
+Build-Program tests/windows.cpp windows CONSOLE
