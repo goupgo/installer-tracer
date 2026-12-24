@@ -2,7 +2,6 @@
 #include "trace.hpp"
 namespace it {
 inline W widen(const std::string&s){return W(s.begin(),s.end());}
-inline bool validKey(const W&s){return s.size()==36&&s.find_first_not_of(L"abcdefABCDEF0123456789-")==W::npos;}
 inline int collect(DWORD ui,const W &key){
     if(!validKey(key)||!peer(ui))return 10;
     Handle pipe(CreateFileW(pipeName(key).c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_EXISTING,
