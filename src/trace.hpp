@@ -7,6 +7,11 @@ constexpr GUID sources[]={
     {0xedd08927,0x9cc4,0x4e65,{0xb9,0x70,0xc2,0x56,0x0f,0xb5,0xc2,0x89}},
     {0x70eb4f03,0xc1de,0x4f73,{0xa0,0x51,0x33,0xd1,0x3d,0x54,0x13,0xbd}},
     {0x7dd42a49,0x5329,0x4832,{0x8d,0xfd,0x43,0xd9,0x79,0x15,0x3a,0x88}}};
+#ifdef IT_COMPARE_REGISTRY
+// Disposable lab only. Compare the classic Registry/SetValue failure path
+// independently. Never reinterpret a successful write as a failed one.
+constexpr GUID classicRegistry{0xae53722e,0xc863,0x11d2,{0x86,0x59,0x00,0xc0,0x4f,0xa3,0x21,0xa1}};
+#endif
 constexpr U keywords[]={0x10,0x1ee0,0x7301,0x30};
 constexpr wchar_t traceName[]=L"InstallTracker.LocalCapture";
 struct Fields {
@@ -72,7 +77,16 @@ struct Trace {
                     case 24:e.k=End;e.status=D(f.value(L"Status",unknown));e.size=f.value(L"ExtraInformation");break;
                 }
             }
-        }else if(g==sources[2]){
+         }
+#ifdef IT_COMPARE_REGISTRY
+        else if(g==classicRegistry){
+            if(h.EventDescriptor.Opcode!=14)return;
+            e.status=D(f.value(L"Status",unknown));
+            if(e.status!=0xc0000022u&&e.status!=5)return;
+            e.k=SetValue;e.detail=f.str(L"KeyName");
+        }
+#endif
+        else if(g==sources[2]){
             if(e.pid==ui||e.pid==self){++excluded;return;}
             if(n!=1&&n!=2&&n!=3&&n!=5&&n!=6&&n!=13)return;
             e.k=n==1?AddKey:n==2?RegOpen:n==3?DelKey:n==5?SetValue:n==6?DelValue:RegClose;
@@ -111,6 +125,11 @@ struct Trace {
         p.Wnode.Flags=WNODE_FLAG_TRACED_GUID;p.Wnode.ClientContext=1;
         p.BufferSize=64;p.MinimumBuffers=32;p.MaximumBuffers=128;
         p.LogFileMode=EVENT_TRACE_REAL_TIME_MODE;p.FlushTimer=1;
+        #ifdef IT_COMPARE_REGISTRY
+        if(FAILED(CoCreateGuid(&p.Wnode.Guid)))throw std::runtime_error("trace id");
+        p.LogFileMode|=EVENT_TRACE_SYSTEM_LOGGER_MODE;
+        p.EnableFlags=EVENT_TRACE_FLAG_REGISTRY;
+#endif
         TRACEHANDLE own=0;
         auto rc=StartTraceW(&own,traceName,&p);
         if(rc)throw std::runtime_error("StartTrace "+std::to_string(rc));

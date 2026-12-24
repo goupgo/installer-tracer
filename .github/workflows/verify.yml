@@ -24,6 +24,18 @@ jobs:
       - name: Portable model and private export
         shell: pwsh
         run: ./bin/model.exe
+      - name: Native controls, filesystem, integration and end-to-end history
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: ./bin/desktop.exe
+      - name: Install and uninstall the local MSI
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: ./bin/windows.exe msi
+      - name: Compare the classic registry event source in isolation
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: ./bin/compare.exe
       - name: Twenty independent captures
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh

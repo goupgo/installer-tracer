@@ -7,6 +7,13 @@ static void writeFile(const fs::path&path){
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
     int argc=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     try{
+        if(argc==1){
+            W id=fs::path(exe()).stem().wstring();
+            if(!validKey(id))return 2;
+            auto output=fs::temp_directory_path()/(L"IT-Test-"+id);
+            if(!fs::equivalent(output,fs::path(exe()).parent_path()))return 2;
+            writeFile(output/L"engine.marker");return 0;
+        }
         if(argc!=3||!validKey(argv[2]))return 2;
         W key=argv[2],mode=argv[1],folder=L"IT-Test-"+key;
         fs::path base=fs::temp_directory_path()/folder;

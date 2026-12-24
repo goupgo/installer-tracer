@@ -141,6 +141,12 @@ inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,con
     rows.push_back({L"Phiên",L"Chất lượng",now(),s.network?L"Tiến trình, tệp, sổ đăng ký, mạng":L"Tiến trình, tệp, sổ đăng ký",report.reason,unclear,details});
     Snapshot after;after.capture();before.compare(after,rows);
     package.check(rows);
+    std::set<W> indirect;
+    for(const auto&r:rows)if(r.group==L"Gói MSI"&&indirect.size()<12&&lower(r.name)!=lower(input.path)&&plain(r.name))indirect.insert(r.name);
+    for(const auto&path:indirect)Package(path).check(rows,false);
+    for(auto&r:rows)if(input.msi&&r.group==proc&&r.action==L"Thoát"&&r.actor==root&&lower(leaf(r.name))==L"msiexec.exe"){
+        r.reason=L"Mã trả về Windows Installer · "+msiResult(std::stoul(r.result));
+    }
     if(!before.gaps.empty()||!after.gaps.empty())missing=true;
     reconcile(rows);
     report.partial=missing;db.save(rows,0,true,missing,report.reason);

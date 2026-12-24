@@ -160,7 +160,7 @@ struct Session {
             }
             if(m[0]!=L"row"||m.size()!=17)throw std::runtime_error("invalid report");
             m.erase(m.begin());Row r=Row::decode(m);
-            if(r.group==file||r.group==proc){
+            if(r.group==file||r.group==proc||r.group==L"Gói MSI"){
                 r.original=r.name;r.name=nativePath(r.name);
                 if(r.group==file)r.other=nativePath(r.other);
             }

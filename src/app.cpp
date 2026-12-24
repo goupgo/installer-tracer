@@ -89,7 +89,7 @@ struct App {
             {stopNow,L"Dừng và lưu"},{more,L"Ghi thêm 60 giây"},{hold,L"Đến khi tôi dừng"},{extend,L"Gia hạn lên 120 phút"}})
             make(id,L"BUTTON",text.c_str(),WS_TABSTOP|(id==track?BS_DEFPUSHBUTTON:BS_PUSHBUTTON),id==track?bold:font);
         make(scope,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP);
-        for(auto label:{L"Tất cả",L"Phiên",L"Tiến trình",L"Tệp",L"Sổ đăng ký",L"Mạng",L"Sản phẩm",L"Cấu hình",L"Đối chiếu"})
+        for(auto label:{L"Tất cả",L"Phiên",L"Tiến trình",L"Tệp",L"Sổ đăng ký",L"Mạng",L"Gói MSI",L"Sản phẩm",L"Cấu hình",L"Đối chiếu"})
             SendMessageW(c[scope],CB_ADDSTRING,0,(LPARAM)label);
         SendMessageW(c[scope],CB_SETCURSEL,0,0);
         make(query,L"EDIT",L"",WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL);

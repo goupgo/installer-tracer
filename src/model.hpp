@@ -92,6 +92,10 @@ struct Router {
         W op;
         if(e.k==Open||e.k==NewFile){
             // FILE_CREATED = 2. Opening an existing file is not a mutation.
+            if(e.k==Open&&status==0&&extra==1&&lower(leaf(a.name))==L"msiexec.exe"&&lower(e.name).ends_with(L".msi")){
+                if(confirmed.size()<cap&&confirmed.insert(L"msi|"+a.id()+L"|"+e.name).second)
+                    emit({L"Gói MSI",L"Đã mở gói",e.name,L"",L"Chưa xác minh",linked,L"Windows Installer đã mở tệp, chưa xác nhận cài thành công",a.id(),e.at});
+            }
             if(e.k==Open && (status!=0 || extra!=2))return;
             if(e.k==NewFile)status=0;
             op=L"Tạo";

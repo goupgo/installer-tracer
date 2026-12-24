@@ -1,5 +1,5 @@
 #include "../src/engine.hpp"
-#include "../src/session.hpp"
+#include "msi.hpp"
 #include <iostream>
 using namespace it;
 struct Fixture {
@@ -81,6 +81,7 @@ int wmain(int argc,wchar_t**argv){
         Fixture f;
         auto fixture=(fs::path(exe()).parent_path()/L"fixture.exe").wstring();
         Selection selected(fixture);if(!selected.same()||selected.hash.size()!=64)return 11;selected.lock.reset();
+        if(argc==2&&W(argv[1])==L"msi")return it::testing::msiTest();
         if(argc==2&&W(argv[1])==L"lifecycle")return lifecycle(fixture);
         if(argc==2&&W(argv[1])==L"fast")return fastTest(fixture);
         std::vector<Row> rows;
@@ -120,7 +121,7 @@ int wmain(int argc,wchar_t**argv){
                 ++allSet;
                 if(r.other.starts_with(L"Giá trị "))++matchedNames;
                 if(r.name.starts_with(L"("))++emptyNames;
-                if(r.result==L"Bị từ chối")++denied;
+                if(r.result==L"Bị từ chối"&&r.other==L"Denied")++denied;
                 if(lower(r.name).find(lower(f.key))!=W::npos&&r.result==ok)keys.insert(r.other);
             }
         }
