@@ -26,7 +26,7 @@ inline bool browser(const W& path){
     return n==L"chrome.exe"||n==L"msedge.exe"||n==L"firefox.exe"||n==L"brave.exe"||n==L"opera.exe";
 }
 constexpr D unknown=0xffffffffu;
-enum Kind { Start=1, Exit, Open, NewFile, Close, Write, Remove, Rename, End, SetValue, DelValue, AddKey, DelKey, Send, Receive, Connect };
+enum Kind { Start=1, Exit, Open, NewFile, Close, Write, Remove, Rename, End, SetValue, DelValue, AddKey, DelKey, Send, Receive, Connect, RegOpen, RegClose };
 struct Event {
     Kind k=Start;
     D pid=0,parent=0,status=unknown;
@@ -80,7 +80,7 @@ struct Router {
     std::map<D,Actor> live;
     std::map<U,std::pair<W,U>> names;
     std::map<U,std::pair<Event,Actor>> requests;
-    std::map<U,W> renamed;
+    std::map<std::pair<U,U>,W> keyNames;
     std::set<W> confirmed;
     U dropped=0,unmatched=0,cut=0;
     bool found=false;
@@ -147,10 +147,32 @@ struct Router {
             return;
         }
         if(a.muted)return;
+        if(e.k==RegClose){keyNames.erase({a.born,e.object});return;}
+        if(e.k==RegOpen||e.k==AddKey){
+            if(e.name.empty()&&e.irp){
+                auto base=keyNames.find({a.born,e.irp});
+                if(base!=keyNames.end())e.name=base->second;
+            }
+            if(!e.name.empty()&&!e.detail.empty()&&e.detail.front()!=L'\\')e.name+=L"\\";
+            e.name+=e.detail;e.detail.clear();
+            if(e.status==0&&e.object&&!e.name.empty()){
+                if(keyNames.size()<cap)keyNames[{a.born,e.object}]=e.name;
+                else ++dropped;
+            }
+            if(e.k==RegOpen){
+                if(e.status==0xc0000022u)emit({reg,L"Mở khóa",e.name,L"",result(e.status),direct,L"Yêu cầu mở khóa bị từ chối",a.id(),e.at});
+                return;
+            }
+        }
         if(e.k>=SetValue && e.k<=DelKey){
+            if(e.name.empty()){
+                auto key=keyNames.find({a.born,e.object});
+                if(key!=keyNames.end())e.name=key->second;
+                else {++unmatched;e.name=L"(không xác định được khóa)";}
+            }
             W op=e.k==SetValue?L"Đặt giá trị":e.k==DelValue?L"Xóa giá trị":e.k==AddKey?L"Tạo khóa":L"Xóa khóa";
             if(e.k==AddKey && e.status==0 && e.size!=1)return;
-            emit({reg,op,e.name,e.detail,result(e.status),e.status==unknown?unclear:direct,
+            emit({reg,op,e.name,e.detail,result(e.status),(e.status==unknown||e.name==L"(không xác định được khóa)")?unclear:direct,
                 L"Kết quả sự kiện Windows, không lưu nội dung giá trị",a.id(),e.at});
         }else if(e.k>=Send){
             emit({net,e.k==Send?L"Gửi":e.k==Receive?L"Nhận":L"Kết nối",e.name,e.detail,L"Đã quan sát",direct,L"Mã tiến trình trong dữ liệu mạng",a.id(),e.at,e.size});

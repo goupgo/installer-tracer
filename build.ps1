@@ -11,5 +11,6 @@ function Build-Program($src,$name,$subsystem) {
     & cl.exe /nologo /O2 /MT /EHsc /std:c++20 /utf-8 /W3 /permissive- /guard:cf /DUNICODE /D_UNICODE "/Fobin\$name.obj" "/Febin\$name.exe" $src /link /DYNAMICBASE /NXCOMPAT "/SUBSYSTEM:$subsystem"
     if ($LASTEXITCODE) { throw "Compilation failed for $name" }
 }
-Build-Program tests/fixture.cpp fixture CONSOLE
+Build-Program tests/fixture.cpp fixture WINDOWS
 Build-Program tests/windows.cpp windows CONSOLE
+Build-Program tests/model.cpp model CONSOLE

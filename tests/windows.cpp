@@ -1,3 +1,4 @@
+#include "../src/inspect.hpp"
 #include "../src/session.hpp"
 #include <iostream>
 using namespace it;
@@ -17,12 +18,31 @@ struct Fixture {
         std::error_code ec;fs::remove_all(base,ec);
     }
 };
+int fastTest(const W&fixture){
+    int valid=0;
+    for(int i=0;i<20;i++){
+        Fixture f;std::set<W> markers;
+        Session s([&](Row r){
+            if(r.group==file&&r.action==L"Tạo"&&r.result==ok&&r.name.find(f.key)!=W::npos&&r.name.ends_with(L".marker"))markers.insert(leaf(r.name));
+        });
+        s.prepare();s.launch(fixture,L"fast "+f.key);
+        auto until=Clock::now()+5s;
+        while(!fs::exists(f.base/L"child.marker")&&Clock::now()<until){s.pump();Sleep(10);}
+        Sleep(50);s.stop();
+        if(fs::exists(f.base/L"fast.marker")&&fs::exists(f.base/L"child.marker")&&markers==std::set<W>{L"fast.marker",L"child.marker"}
+            &&s.stats.size()==12&&s.stats[1]==L"0"&&s.stats[2]==L"0"&&s.stats[3]==L"0"&&s.stats[8]==L"1"&&s.stats[9]==L"1")valid++;
+    }
+    std::cout<<"T11 first file and quick child "<<valid<<"/20"<<std::endl;
+    return valid==20?0:8;
+}
 int wmain(int argc,wchar_t**argv){
     try{
         int role=special(argc,argv);if(role>=0)return role;
         CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
         Fixture f;
         auto fixture=(fs::path(exe()).parent_path()/L"fixture.exe").wstring();
+        Selection selected(fixture);if(!selected.same()||selected.hash.size()!=64)return 11;selected.lock.reset();
+        if(argc==2&&W(argv[1])==L"fast")return fastTest(fixture);
         std::vector<Row> rows;
         Session s([&](Row r){rows.emplace_back(std::move(r));});
         s.prepare();std::cout<<"Readiness mask 7. Network enabled "<<s.network<<std::endl;
@@ -40,7 +60,7 @@ int wmain(int argc,wchar_t**argv){
             if(!RegQueryValueExW(f.hk,i?(L"Giá trị "+num(i)).c_str():L"",nullptr,nullptr,(BYTE*)&v,&n)&&v==i)++values;
         }
         std::set<W> created,removed,moved,written,keys,markers;
-        int procs=0,denied=0,allSet=0,opens=0;bool noiseAttributed=false;
+        int procs=0,denied=0,allSet=0,opens=0,matchedNames=0,emptyNames=0;bool noiseAttributed=false;
         for(auto &r:rows){
             if(r.group==proc&&r.action==L"Mở")procs++;
             if(r.group==file){
@@ -58,6 +78,8 @@ int wmain(int argc,wchar_t**argv){
             }
             if(r.group==reg&&r.action==L"Đặt giá trị"){
                 ++allSet;
+                if(r.other.starts_with(L"Giá trị "))++matchedNames;
+                if(r.name.starts_with(L"("))++emptyNames;
                 if(r.result==L"Bị từ chối")++denied;
                 if(lower(r.name).find(lower(f.key))!=W::npos&&r.result==ok)keys.insert(r.other);
             }
@@ -65,12 +87,15 @@ int wmain(int argc,wchar_t**argv){
         std::cout<<"Fixture exit "<<rc<<" actual files "<<actual<<" registry "<<values
             <<"\nObserved procs "<<procs<<" file ops "<<opens<<" creates "<<created.size()<<" writes "<<written.size()
             <<" removes "<<removed.size()<<" renames "<<moved.size()<<" markers "<<markers.size()
-            <<" noise "<<noiseAttributed<<" sets "<<allSet<<" key values "<<keys.size()<<" denied "<<denied<<std::endl;
+            <<" noise "<<noiseAttributed<<" sets "<<allSet<<" key values "<<keys.size()<<" denied "<<denied<<" matched names "<<matchedNames<<" unresolved "<<emptyNames<<std::endl;
         std::wcout<<L"Loss ETW/buffers/queue/decode/unmatched/cut/own/root/stopped/result/requested ";
         for(size_t i=1;i<s.stats.size();i++)std::wcout<<s.stats[i]<<L" ";
         std::wcout<<std::endl;
         if(rc||actual!=90||values!=25||!fs::exists(f.base/L"C.marker")||!fs::exists(f.base/L"noise.marker"))return 3;
         if(s.stats.empty()||s.stats[8]!=L"1"||s.stats[9]!=L"1"||s.stats[1]!=L"0"||s.stats[2]!=L"0"||s.stats[3]!=L"0")return 4;
+        std::cout<<"T01 created="<<created.size()<<" removed="<<removed.size()<<" renamed="<<moved.size()<<" on disk="<<actual<<std::endl;
+        std::cout<<"T02 values="<<keys.size()<<" denial="<<denied<<std::endl;
+        std::cout<<"T03 stages="<<markers.size()<<" T06 noise attributed="<<noiseAttributed<<std::endl;
         if(procs!=3||markers.size()!=3||noiseAttributed||created.size()!=100||written.size()!=100||removed.size()!=10||moved.size()!=5||keys.size()!=25||denied!=1)return 5;
         return 0;
     }catch(const std::exception&e){std::cerr<<"Test exception "<<e.what()<<std::endl;return 1;}

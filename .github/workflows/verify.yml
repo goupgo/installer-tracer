@@ -18,7 +18,14 @@ jobs:
       - name: Compile native tests
         shell: pwsh
         run: ./build.ps1 -OnlyTests
+      - name: Portable model and private export
+        shell: pwsh
+        run: ./bin/model.exe
+      - name: Twenty independent captures
+        shell: pwsh
+        run: ./bin/windows.exe fast
       - name: Check real ETW with disposable fixtures
+        if: ${{ !cancelled() && hashFiles('bin/windows.exe') != '' }}
         shell: pwsh
         run: |
           ./bin/windows.exe

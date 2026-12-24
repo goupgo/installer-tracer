@@ -7,7 +7,7 @@ constexpr GUID sources[]={
     {0xedd08927,0x9cc4,0x4e65,{0xb9,0x70,0xc2,0x56,0x0f,0xb5,0xc2,0x89}},
     {0x70eb4f03,0xc1de,0x4f73,{0xa0,0x51,0x33,0xd1,0x3d,0x54,0x13,0xbd}},
     {0x7dd42a49,0x5329,0x4832,{0x8d,0xfd,0x43,0xd9,0x79,0x15,0x3a,0x88}}};
-constexpr U keywords[]={0x10,0x1ee0,0x5300,0x30};
+constexpr U keywords[]={0x10,0x1ee0,0x7301,0x30};
 constexpr wchar_t traceName[]=L"InstallTracker.LocalCapture";
 struct Fields {
     EVENT_RECORD *r;
@@ -74,14 +74,13 @@ struct Trace {
             }
         }else if(g==sources[2]){
             if(e.pid==ui||e.pid==self){++excluded;return;}
-            if(n!=1&&n!=3&&n!=5&&n!=6)return;
-            e.k=n==1?AddKey:n==3?DelKey:n==5?SetValue:DelValue;
-            e.status=D(f.value(L"Status",unknown));
-            if(n==1){
-                e.name=f.str(L"BaseName");W sub=f.str(L"RelativeName");
-                if(!e.name.empty()&&!sub.empty()&&sub.front()!=L'\\')e.name+=L"\\";
-                e.name+=sub;e.size=f.value(L"Disposition");
-            }else e.name=f.str(L"KeyName");
+            if(n!=1&&n!=2&&n!=3&&n!=5&&n!=6&&n!=13)return;
+            e.k=n==1?AddKey:n==2?RegOpen:n==3?DelKey:n==5?SetValue:n==6?DelValue:RegClose;
+            e.status=D(f.value(L"Status",unknown));e.object=f.value(L"KeyObject");
+            if(n==1||n==2){
+                e.name=f.str(L"BaseName");e.detail=f.str(L"RelativeName");
+                e.irp=f.value(L"BaseObject");e.size=f.value(L"Disposition");
+            }else if(n!=13)e.name=f.str(L"KeyName");
             if(n==5||n==6)e.detail=f.str(L"ValueName");
             // No CapturedData, PreviousData, command lines, or payloads.
         }else if(g==sources[3]){

@@ -112,7 +112,7 @@ struct Session {
             int k=readMsg(pipe.h,m);
             if(k<0)throw std::runtime_error("pipe closed");
             if(k){
-                if(m[0]==L"error")throw std::runtime_error(std::string(m.at(1).begin(),m.at(1).end()));
+                if(m[0]==L"error"){std::string error;for(auto c:m.at(1))error+=char(c<=127?c:63);throw std::runtime_error(error);}
                 return m;
             }
             Sleep(10);

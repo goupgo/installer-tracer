@@ -4,12 +4,13 @@ static void writeFile(const fs::path&path){
     std::ofstream out(path,std::ios::binary);out<<"sample";out.close();
     if(!out)throw std::runtime_error("fixture write");
 }
-int wmain(int argc,wchar_t**argv){
+int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
+    int argc=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     try{
         if(argc!=3||!validKey(argv[2]))return 2;
         W key=argv[2],mode=argv[1],folder=L"IT-Test-"+key;
         fs::path base=fs::temp_directory_path()/folder;
-        if(!fs::is_directory(base))return 3;
+        if(!fs::is_directory(base)||!std::set<W>{L"main",L"B",L"C",L"noise",L"fast",L"child"}.count(mode))return 3;
         writeFile(base/(mode+L".marker"));
         if(mode==L"main"){
             for(int i=0;i<10;i++){
