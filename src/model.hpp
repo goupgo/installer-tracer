@@ -78,7 +78,7 @@ struct Actor {D pid;U born,at,end=0;int depth=0;bool muted=false;W name;W id()co
 struct Router {
     D root=0; U birth=0;
     std::map<D,Actor> live;
-    std::map<U,std::pair<W,U>> names;
+    std::map<std::pair<U,U>,std::pair<W,U>> names;
     std::map<U,std::pair<Event,Actor>> requests;
     std::map<std::pair<U,U>,W> keyNames;
     std::set<W> confirmed;
@@ -107,7 +107,7 @@ struct Router {
         else if(e.k==Rename){
             op=L"Đổi tên";
             if(!e.detail.empty()&&status==0){
-                names[e.object]={e.detail,e.at};
+                names[{a.born,e.object}]={e.detail,e.at};
                 confirmed.erase(a.id()+L"|"+e.name);
             }
         }else return;
@@ -146,6 +146,8 @@ struct Router {
         auto &a=it->second;
         if(e.k==Exit){
             if(a.born!=e.born)return;
+            for(auto i=names.lower_bound({a.born,0});i!=names.end()&&i->first.first==a.born;)i=names.erase(i);
+            for(auto i=keyNames.lower_bound({a.born,0});i!=keyNames.end()&&i->first.first==a.born;)i=keyNames.erase(i);
             a.end=e.at;
             emit({proc,L"Thoát",a.name,L"",num(e.status),direct,L"Mã thoát của tiến trình",a.id(),e.at});
             return;
@@ -180,14 +182,14 @@ struct Router {
                 L"Kết quả sự kiện Windows, không lưu nội dung giá trị",a.id(),e.at});
         }else if(e.k>=Send){
             emit({net,e.k==Send?L"Gửi":e.k==Receive?L"Nhận":L"Kết nối",e.name,e.detail,L"Đã quan sát",direct,L"Mã tiến trình trong dữ liệu mạng",a.id(),e.at,e.size});
-        }else if(e.k==Close){names.erase(e.object);}
+        }else if(e.k==Close){names.erase({a.born,e.object});}
         else{
             if(e.k==Open || e.k==NewFile){
                 if(names.size()>=cap){++dropped;return;}
-                names[e.object]={e.name,e.at};
+                names[{a.born,e.object}]={e.name,e.at};
                 if(e.k==NewFile){finish(e,a,0,2);return;}
             }else{
-                auto n=names.find(e.object);
+                auto n=names.find({a.born,e.object});
                 if(n!=names.end() && n->second.second<=e.at){
                     if(e.k==Rename && !e.name.empty())e.detail=e.name;
                     e.name=n->second.first;

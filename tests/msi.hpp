@@ -55,7 +55,7 @@ inline void buildMsi(const fs::path&path,const W&key,const W&product){
     check(MsiSummaryInfoSetPropertyW(summary.h,15,VT_I4,0,nullptr,nullptr),"MSI flags");
     check(MsiSummaryInfoPersist(summary.h),"MSI persist");check(MsiDatabaseCommit(db.h),"MSI commit");
 }
-inline int msiTest(){
+inline int msiTest(bool chain=false){
     W key=guid(),product=L"{"+guid()+L"}";CharUpperBuffW(product.data(),DWORD(product.size()));
     auto temp=fs::temp_directory_path(),base=temp/(L"IT-Test-"+key),dest=temp/(L"IT-Msi-"+key),msi=base/L"proof.msi";
     if(!fs::create_directory(base)||fs::exists(dest))return 2;
@@ -74,10 +74,28 @@ inline int msiTest(){
     Report report;Session s([&](Row r){report.rows.push_back(std::move(r));});
     s.prepare();
     wchar_t system[1024]{};GetSystemDirectoryW(system,1024);
-    s.launch(W(system)+L"\\msiexec.exe",L"/i "+q(msi.wstring())+L" /qn /norestart");
+    if(chain)s.launch((fs::path(exe()).parent_path()/L"fixture.exe").wstring(),L"stageA "+key);
+    else s.launch(W(system)+L"\\msiexec.exe",L"/i "+q(msi.wstring())+L" /qn /norestart");
     auto end=Clock::now()+60s;
     while(Clock::now()<end&&WaitForSingleObject(s.target.h,20)==WAIT_TIMEOUT)s.pump();
+    if(chain){
+        while(Clock::now()<end&&!fs::exists(dest/L"user.ini")){s.pump();Sleep(25);}
+    }
     s.stop();
+    if(chain){
+        std::set<W> stages;bool config=false,service=false,msiSeen=false;
+        for(auto&r:report.rows){
+            if(r.group==proc&&lower(leaf(r.name))==L"msiexec.exe")service=true;
+            if(r.group==L"Gói MSI"&&lower(leaf(r.name))==L"proof.msi")msiSeen=true;
+            if(r.group!=file||r.result!=ok)continue;
+            if(leaf(r.name)==L"user.ini")config=true;
+            if(r.name.ends_with(L".marker"))stages.insert(leaf(r.name));
+        }
+        bool early=!fs::exists(base/L"app-closed.marker");
+        std::cout<<"T03 stages "<<stages.size()<<" msiexec "<<service<<" config "<<config<<" closed while app alive "<<early<<" observed MSI "<<msiSeen<<std::endl;
+        while(Clock::now()<end&&!fs::exists(base/L"app-closed.marker"))Sleep(25);
+        if(!service||!early||!config||stages.size()!=4||!fs::exists(base/L"app-closed.marker"))return 12;
+    }
     DWORD rc=0;GetExitCodeProcess(s.target.h,&rc);
     std::cout<<"T04 install code "<<rc<<std::endl;
     check(rc,"installation");
@@ -92,6 +110,12 @@ inline int msiTest(){
     report.rescan();bool missing=false;
     for(auto &r:report.rows)if(r.group==L"Đối chiếu"&&lower(leaf(r.name))==L"itproof.txt"&&r.result==L"Đã mất")missing=true;
     if(!missing||fs::exists(dest/L"ITPROOF.TXT")||MsiQueryProductStateW(product.c_str())==INSTALLSTATE_DEFAULT)return 8;
+    if(chain){
+        bool leftover=false;
+        for(auto&r:report.rows)if(r.group==L"Đối chiếu"&&leaf(r.name)==L"user.ini"&&r.result==L"Còn tồn tại")leftover=true;
+        if(!leftover||!fs::exists(dest/L"user.ini"))return 13;
+        std::cout<<"T04 known user.ini left after MSI removal passed\n";
+    }
     std::cout<<"T04 MSI install, uninstall and known component rescan passed"<<std::endl;
     return 0;
 }

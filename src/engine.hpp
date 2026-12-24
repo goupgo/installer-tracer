@@ -94,7 +94,7 @@ inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,con
     if(!s.network&&MessageBoxW(parent,L"Thiếu nguồn mạng. Bạn muốn tiếp tục ghi một phần?",L"InstallTracker",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)throw std::runtime_error("network");
     if(ctl.stop||!input.same())throw std::runtime_error("changed or cancelled");
     auto start=Clock::now();last=start;
-    s.launch(input.path);input.lock.reset();
+    s.launch(input.path,L"",[&]{return !ctl.stop&&input.same();});input.lock.reset();
     auto nextSave=start+500ms,update=start;U used=db.used();
     bool early=false;auto suggestAt=start+15s;
     Limits limits;
@@ -138,6 +138,9 @@ inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,con
         if(m[9]!=L"1")details+=L" Chưa xác minh đã tắt ETW.";
     }
     if(!s.network)details+=L" Thiếu nguồn mạng.";
+    details+=L" Một số yêu cầu ghi bị chặn trước khi Windows phát sự kiện có thể không xuất hiện.";
+    rows.push_back({L"Phiên",L"Giới hạn nguồn",L"Sổ đăng ký",L"",L"Chưa xác minh đủ yêu cầu bị từ chối",unclear,
+        L"Bài thử ghi vào khóa chỉ cho đọc bị Windows từ chối nhưng không có sự kiện tương ứng. Đừng suy ra mọi yêu cầu đều thành công."});
     rows.push_back({L"Phiên",L"Chất lượng",now(),s.network?L"Tiến trình, tệp, sổ đăng ký, mạng":L"Tiến trình, tệp, sổ đăng ký",report.reason,unclear,details});
     Snapshot after;after.capture();before.compare(after,rows);
     package.check(rows);

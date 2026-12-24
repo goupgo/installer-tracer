@@ -1,5 +1,6 @@
 #include "../src/engine.hpp"
 #include "msi.hpp"
+#include "network.hpp"
 #include <iostream>
 using namespace it;
 struct Fixture {
@@ -18,6 +19,29 @@ struct Fixture {
         std::error_code ec;fs::remove_all(base,ec);
     }
 };
+int networkTest(const W&fixture){
+    using namespace it::testing;
+    WSADATA data{};if(WSAStartup(MAKEWORD(2,2),&data))return 1;
+    Fixture f;LocalSocket server;auto addr=loopback(0);int len=sizeof(addr);
+    if(::bind(server.s,(sockaddr*)&addr,len)||listen(server.s,1)||getsockname(server.s,(sockaddr*)&addr,&len))return 2;
+    auto port=ntohs(addr.sin_port);std::ofstream(f.base/L"port.txt")<<port;
+    int events=0,loop=0;U bytes=0;bool tmp=false;
+    Session s([&](Row row){
+        if(row.group==net){
+            events++;if(row.name==L"127.0.0.1"){loop++;if(row.action==L"Nhận")bytes+=row.bytes;}
+        }
+        if(row.group==file&&leaf(row.name)==L"sample.tmp"&&row.result==ok)tmp=true;
+    });
+    s.prepare();s.launch(fixture,L"network "+f.key);
+    if(!server.readable())return 3;
+    LocalSocket peer(accept(server.s,nullptr,nullptr));if(send(peer.s,"sample-payload",14,0)!=14)return 4;
+    shutdown(peer.s,SD_SEND);
+    if(WaitForSingleObject(s.target.h,8000)!=WAIT_OBJECT_0)return 5;
+    s.stop();std::cout<<"T05 network events="<<events<<" loopback="<<loop<<" receive="<<bytes<<" temporary="<<tmp<<std::endl;
+    if(!fs::exists(f.base/L"download.dat")||fs::file_size(f.base/L"download.dat")!=14||!tmp)return 6;
+    if(!loop||!bytes)return 7;
+    return 0;
+}
 int lifecycle(const W&fixture){
     Fixture f;
     auto root=f.base/L"Private";privateFolder(root,true);
@@ -57,6 +81,18 @@ int lifecycle(const W&fixture){
     std::cout<<"T16 offline rescan passed\n";
     return 0;
 }
+bool sameContext(HANDLE process){
+    HANDLE token=nullptr;
+    if(!OpenProcessToken(process,TOKEN_QUERY,&token))return false;
+    Handle t(token);DWORD needed=0;std::vector<BYTE> buf(4096);
+    if(!GetTokenInformation(token,TokenUser,buf.data(),DWORD(buf.size()),&needed))return false;
+    LPWSTR other=nullptr;
+    if(!ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(buf.data())->User.Sid,&other))return false;
+    bool same=other==userSid();LocalFree(other);
+    TOKEN_ELEVATION child{},own{};
+    return same&&GetTokenInformation(token,TokenElevation,&child,sizeof(child),&needed)&&
+        GetTokenInformation(GetCurrentProcessToken(),TokenElevation,&own,sizeof(own),&needed)&&child.TokenIsElevated==own.TokenIsElevated;
+}
 int fastTest(const W&fixture){
     int valid=0;
     for(int i=0;i<20;i++){
@@ -64,14 +100,14 @@ int fastTest(const W&fixture){
         Session s([&](Row r){
             if(r.group==file&&r.action==L"Tạo"&&r.result==ok&&r.name.find(f.key)!=W::npos&&r.name.ends_with(L".marker"))markers.insert(leaf(r.name));
         });
-        s.prepare();s.launch(fixture,L"fast "+f.key);
+        s.prepare();s.launch(fixture,L"fast "+f.key);bool context=sameContext(s.target.h);
         auto until=Clock::now()+5s;
         while(!fs::exists(f.base/L"child.marker")&&Clock::now()<until){s.pump();Sleep(10);}
         Sleep(50);s.stop();
-        if(fs::exists(f.base/L"fast.marker")&&fs::exists(f.base/L"child.marker")&&markers==std::set<W>{L"fast.marker",L"child.marker"}
+        if(context&&fs::exists(f.base/L"fast.marker")&&fs::exists(f.base/L"child.marker")&&markers==std::set<W>{L"fast.marker",L"child.marker"}
             &&s.stats.size()==12&&s.stats[1]==L"0"&&s.stats[2]==L"0"&&s.stats[3]==L"0"&&s.stats[8]==L"1"&&s.stats[9]==L"1")valid++;
     }
-    std::cout<<"T11 first file and quick child "<<valid<<"/20"<<std::endl;
+    std::cout<<"T11 same identity, elevation, first file and quick child "<<valid<<"/20"<<std::endl;
     return valid==20?0:8;
 }
 int wmain(int argc,wchar_t**argv){
@@ -80,7 +116,10 @@ int wmain(int argc,wchar_t**argv){
         CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
         Fixture f;
         auto fixture=(fs::path(exe()).parent_path()/L"fixture.exe").wstring();
+        if(argc==2&&W(argv[1])==L"x86")fixture=(fs::path(exe()).parent_path()/L"fixture32.exe").wstring();
         Selection selected(fixture);if(!selected.same()||selected.hash.size()!=64)return 11;selected.lock.reset();
+        if(argc==2&&W(argv[1])==L"network")return networkTest(fixture);
+        if(argc==2&&W(argv[1])==L"chain")return it::testing::msiTest(true);
         if(argc==2&&W(argv[1])==L"msi")return it::testing::msiTest();
         if(argc==2&&W(argv[1])==L"lifecycle")return lifecycle(fixture);
         if(argc==2&&W(argv[1])==L"fast")return fastTest(fixture);

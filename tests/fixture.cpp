@@ -1,4 +1,4 @@
-#include "../src/win.hpp"
+#include "network.hpp"
 using namespace it;
 static void writeFile(const fs::path&path){
     std::ofstream out(path,std::ios::binary);out<<"sample";out.close();
@@ -17,8 +17,29 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
         if(argc!=3||!validKey(argv[2]))return 2;
         W key=argv[2],mode=argv[1],folder=L"IT-Test-"+key;
         fs::path base=fs::temp_directory_path()/folder;
-        if(!fs::is_directory(base)||!std::set<W>{L"main",L"B",L"C",L"noise",L"fast",L"child",L"linger"}.count(mode))return 3;
+        if(!fs::is_directory(base)||!std::set<W>{L"main",L"B",L"C",L"noise",L"fast",L"child",L"network",L"linger",L"stageA",L"stageB",L"stageC",L"app"}.count(mode))return 3;
         writeFile(base/(mode+L".marker"));
+        if(mode==L"stageA"){
+            fs::copy_file(exe(),base/L"stage-B.exe");
+            startExe((base/L"stage-B.exe").wstring(),L"stageB "+key,false,SW_HIDE);
+        }
+        if(mode==L"stageB"){
+            Sleep(350);startExe(exe(),L"stageC "+key,false,SW_HIDE);
+        }
+        if(mode==L"stageC"){
+            wchar_t sys[1024]{};GetSystemDirectoryW(sys,1024);
+            auto msi=(base/L"proof.msi").wstring();
+            auto child=startExe(W(sys)+L"\\msiexec.exe",L"/i "+q(msi)+L" /qn /norestart",false,SW_HIDE);
+            DWORD code=0;
+            if(!child||WaitForSingleObject(child.h,45000)!=WAIT_OBJECT_0||!GetExitCodeProcess(child.h,&code)||code!=0)return 10;
+            startExe(exe(),L"app "+key,false,SW_HIDE);
+        }
+        if(mode==L"app"){
+            auto dest=fs::temp_directory_path()/(L"IT-Msi-"+key);
+            if(!fs::exists(dest/L"ITPROOF.TXT"))return 11;
+            writeFile(dest/L"user.ini");Sleep(5000);writeFile(base/L"app-closed.marker");
+        }
+        if(mode==L"network")return it::testing::receiveTestData(base);
         if(mode==L"linger"){Sleep(1800);writeFile(base/L"later.marker");}
         if(mode==L"main"){
             for(int i=0;i<10;i++){

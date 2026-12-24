@@ -217,10 +217,28 @@ struct App {
                 if(!p.empty())work([this,p]{Report next;next.read(p);target.reset();report=std::move(next);});
                 break;
             }
-            case rescan:work([this]{ctl.say(L"Đang đối chiếu lại các đối tượng đã biết…");report.rescan();});break;
+            case rescan:work([this]{
+                ctl.say(L"Đang đối chiếu lại các đối tượng đã biết…");
+                auto count=report.rescan();
+                if(count){
+                    auto dest=dir/(guid()+L".itdb");
+                    Database copy(dest,true);
+                    report.rows.push_back({L"Đối chiếu",L"Phiên gốc",report.path.filename().wstring(),L"",now(),unclear,L"Bản đối chiếu độc lập, giữ nguyên phiên đã lưu"});
+                    copy.save(report.rows,0,true,report.partial,report.reason);report.path=dest;
+                }
+            });break;
             case exportFile:{
                 int mode=MessageBoxW(window,L"Xuất bản chia sẻ đã che dữ liệu?\r\nCó = bản chia sẻ. Không = bản cục bộ có đường dẫn thật.\r\nBáo cáo tạo trên máy, không tự gửi.",L"Xuất báo cáo",MB_YESNOCANCEL|MB_ICONINFORMATION);
                 if(mode==IDCANCEL)break;
+                if(mode==IDYES){
+                    Aliases preview;W example;
+                    for(auto &row:report.rows){
+                        auto masked=preview.hide(row);
+                        example+=masked.group+L"    "+masked.action+L"    "+masked.name+L"    "+masked.result+L"\r\n";
+                        if(preview.table.size()>=10||example.size()>=500)break;
+                    }
+                    if(!confirm(window,L"Xem trước một số dòng đã che dữ liệu\r\n\r\n"+example+L"\r\nLưu bản chia sẻ?"))break;
+                }
                 auto p=dialog(window,true,dir);if(p.empty())break;
                 auto output=writeReports(p,report.rows,mode==IDYES,report.partial);
                 tell(window,L"Đã lưu tại "+output.wstring()+L"\r\nHãy mở report.html và kiểm tra trước khi chia sẻ.");break;

@@ -37,7 +37,7 @@ struct Aliases {
     }
     Row hide(Row r){
         r.name=alias(r.name);r.original.clear();r.identity=alias(r.identity);
-        if(r.group!=net)r.other=alias(r.other);
+        if(r.group!=net||(!r.other.starts_with(L"TCP/")&&!r.other.starts_with(L"UDP/"))||r.other.find_first_not_of(L"0123456789",4)!=W::npos)r.other=alias(r.other);
         r.actor=alias(r.actor);
         r.reason.clear();
         if(r.group==L"Phiên"||r.group==L"Sản phẩm"||r.group==L"Cấu hình"||r.group==L"Đối chiếu"){
@@ -63,11 +63,11 @@ struct Export {
         Aliases mask;
         W mode=share?L"Đã che thông tin":L"Cục bộ";
         W quality=partial?L"Ghi một phần":L"Đã kết thúc trong phạm vi nguồn đã bật";
-        page=LR"(<!doctype html><html lang="vi"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>InstallTracker</title><style>body{margin:36px;font:15px 'Segoe UI',sans-serif;color:#183138;background:#f6f9f9}h1{font-weight:600;color:#00594e}article{background:#e0efec;padding:18px;white-space:pre-line;line-height:1.7}table{border-collapse:collapse;font-size:14px;background:white;margin-top:24px}td,th{padding:10px;border-bottom:1px solid #dce7e5;text-align:left;vertical-align:top;overflow-wrap:anywhere;min-width:78px}td:nth-child(3){min-width:240px}th{position:sticky;top:0;background:#154a49;color:white}tr:hover{background:#f0faf9}</style><h1>InstallTracker</h1><p>)"+mode+L" · "+quality+L"</p><article>"+html(summary(rows))+L"</article><p>Chỉ tính thay đổi dung lượng logic đã xác minh. Các dấu vết quan sát được không chứng minh quyền sở hữu riêng.</p><table><thead><tr>";
+        page=LR"(<!doctype html><html lang="vi"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>InstallTracker</title><style>body{margin:36px;font:15px 'Segoe UI',sans-serif;color:#183138;background:#f6f9f9}h1{font-weight:600;color:#00594e}article{background:#e0efec;padding:18px;white-space:pre-line;line-height:1.7}table{border-collapse:collapse;font-size:14px;background:white;margin-top:24px}td,th{padding:10px;border-bottom:1px solid #dce7e5;text-align:left;vertical-align:top;overflow-wrap:anywhere;min-width:78px}td:nth-child(3){min-width:240px}th{position:sticky;top:0;background:#154a49;color:white}tr:hover{background:#f0faf9}</style><h1>InstallTracker</h1><p>)"+mode+L" · "+quality+L"</p><article>"+html(summary(rows))+L"</article><p>Chỉ tính thay đổi dung lượng logic đã xác minh. Các dấu vết quan sát được không chứng minh quyền sở hữu riêng. Yêu cầu ghi sổ đăng ký bị chặn sớm có thể không xuất hiện.</p><table><thead><tr>";
         W header;
         for(auto &t:titles){page+=L"<th>"+html(t)+L"</th>";if(!header.empty())header+=L",";header+=csv(t);}
         page+=L"</tr></thead><tbody>";
-        document=W(L"{\"schema\":1,\"redacted\":")+(share?L"true":L"false")+L",\"partial\":"+(partial?L"true":L"false")+L",\"rows\":[";
+        document=W(L"{\"schema\":1,\"limitations\":[\"registry_denial_may_be_missing\",\"unattributed_external_installers\"],\"redacted\":")+(share?L"true":L"false")+L",\"partial\":"+(partial?L"true":L"false")+L",\"rows\":[";
         bool comma=false;
         for(auto &item:rows){
             auto r=share?mask.hide(item):item;

@@ -18,3 +18,7 @@ Build-Program tests/desktop.cpp desktop CONSOLE
 & cl.exe /nologo /O2 /MT /EHsc /std:c++20 /utf-8 /W3 /permissive- /guard:cf /DUNICODE /D_UNICODE /DIT_COMPARE_REGISTRY /Fobin\compare.obj /Febin\compare.exe tests/windows.cpp /link /SUBSYSTEM:CONSOLE
 if ($LASTEXITCODE) { throw 'Compilation failed for comparison' }
 if (!$OnlyTests) { Build-Program src/app.cpp InstallTracker WINDOWS }
+Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x86 -host_arch=x64'
+Build-Program tests/fixture.cpp fixture32 WINDOWS
+$bytes=[IO.File]::ReadAllBytes((Resolve-Path bin/fixture32.exe))
+if ([BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes,60)+4) -ne 332) { throw 'Expected x86 fixture' }

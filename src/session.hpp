@@ -140,8 +140,9 @@ struct Session {
         if(m.size()!=2||m[0]!=L"ready")throw std::runtime_error("ready");
         network=m[1]==L"0";
     }
-    void launch(const W&path,const W&args=L""){
+    void launch(const W&path,const W&args=L"",std::function<bool()> validate={}){
         if(active||closing||!sendMsg(pipe.h,{L"arm"})||wait(Clock::now()+4s)!=Message{L"armed"})throw std::runtime_error("arm");
+        if(validate&&!validate())throw std::runtime_error("changed or cancelled");
         epoch=ticks();
         target=startExe(path,args);
         if(!target||!birthOf(target.h))throw std::runtime_error("no process handle");

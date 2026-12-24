@@ -39,7 +39,7 @@ inline void menu(bool add){
             DWORD children=0,values=0,cc=0,cv=0;
             if(RegQueryInfoKeyW(key.h,nullptr,nullptr,nullptr,&children,nullptr,nullptr,&values,nullptr,nullptr,nullptr,nullptr)||
                RegQueryInfoKeyW(cmd.h,nullptr,nullptr,nullptr,&cc,nullptr,nullptr,&cv,nullptr,nullptr,nullptr,nullptr)||
-               children!=1||values!=5||cc||cv!=1||oldExe!=exe()||
+               children!=1||values!=5||cc||cv!=1||
                key.stringValue(L"")!=L"Cài đặt và theo dõi"||key.stringValue(L"MultiSelectModel")!=L"Single"||
                key.stringValue(L"Icon")!=q(oldExe)+L",0")throw std::runtime_error("changed verb");
             if(RegDeleteKeyW(HKEY_CURRENT_USER,command.c_str())||RegDeleteKeyW(HKEY_CURRENT_USER,path.c_str()))throw std::runtime_error("menu");

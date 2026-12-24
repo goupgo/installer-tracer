@@ -46,4 +46,14 @@ int main(){
     assert(local.document.find(L"\"before\":5242880")!=W::npos);
     for(auto s:{L"=x",L"+x",L"-x",L"@x",L"\tx",L"\nx",L" \t=x"})assert(csv(s)[1]==L'\'');
     std::cout<<"T14 export and privacy cases passed\n";
+    Router bounded(4,200,[](Row){});
+    bounded.accept({Start,4,0,0,10,200});
+    for(U i=1;i<=Router::cap+1;i++)bounded.accept({Open,4,0,0,10+i,0,i,i,0,L"synthetic"});
+    assert(bounded.dropped==1&&bounded.names.size()==Router::cap&&bounded.requests.size()==Router::cap);
+    bounded.drain();assert(bounded.requests.empty());
+    Router browserTest(1,1,[](Row r){assert(r.group==proc);});
+    browserTest.accept({Start,1,0,0,1,1,0,0,0,L"browserhost.exe"});
+    browserTest.accept({Start,2,1,0,2,2,0,0,0,L"msedge.exe"});
+    browserTest.accept({NewFile,2,0,0,3,0,0,0,0,L"private"});
+    std::cout<<"T13 bounded operation tables and browser exclusion passed\n";
 }
