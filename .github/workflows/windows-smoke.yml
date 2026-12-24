@@ -1,0 +1,23 @@
+name: Windows smoke check
+on:
+  push:
+    branches: [ci/windows-smoke-check]
+
+permissions: {}
+
+jobs:
+  smoke:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - name: Verify Windows and list ETW providers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $IsWindows) { throw 'Windows required' }
+          Write-Output "Windows $([Environment]::OSVersion.Version) / PowerShell $($PSVersionTable.PSVersion)"
+          foreach ($kind in 'Process', 'File', 'Registry', 'Network') {
+            $provider = "Microsoft-Windows-Kernel-$kind"
+            Get-WinEvent -ListProvider $provider | Select-Object Name, Id
+          }
+          Write-Output 'Windows smoke check passed'
