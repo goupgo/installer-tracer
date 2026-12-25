@@ -51,7 +51,7 @@ struct App {
     Control ctl;
     std::thread worker;
     bool recording=false;
-    W error;
+    W error,interrupted;
     int px(int x)const{return MulDiv(x,dpi,96);}
     HFONT type(int height,int weight){
         return CreateFontW(-px(height),0,0,0,weight,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
@@ -102,7 +102,7 @@ struct App {
             LVCOLUMNW item{};item.mask=LVCF_TEXT|LVCF_WIDTH;item.pszText=label.data();item.cx=px(width);
             ListView_InsertColumn(list,col++,&item);
         }
-        dir=home();privateFolder(dir,false);layout();refresh();
+        dir=home();privateFolder(dir,false);interrupted=findInterrupted(dir);layout();refresh();
     }
     void filter(){
         if(ctl.busy)return;
@@ -157,6 +157,8 @@ struct App {
         if(target)text=target->path+L"\r\n"+(target->msi?L"MSI":L"EXE")+L"   ·   "+num(target->size)+L" byte   ·   "+target->publisher+L"   ·   "+target->sign+
             L"\r\nSHA-256   "+target->hash+L"\r\nGhi tiêu chuẩn, tối đa 60 phút hoặc 512 MiB. Bộ ghi xin quyền riêng. Chữ ký hợp lệ không bảo đảm an toàn.";
         else if(!report.rows.empty())text=report.overview();
+        if(!target&&report.rows.empty()&&!interrupted.empty())
+            text+=L"\r\nCó phiên dang dở. Chọn Lịch sử để xem phần đã lưu  ·  "+interrupted;
         SetWindowTextW(c[status],text.c_str());filter();
     }
     void work(std::function<void()> task,bool capture=false){
@@ -257,6 +259,7 @@ struct App {
                 if(!confirm(window,L"Xóa lịch sử phiên này? Bộ cài, ứng dụng và báo cáo đã xuất vẫn được giữ."))break;
                 Report check;check.read(report.path);
                 if(!DeleteFileW(report.path.c_str()))throw std::runtime_error("delete");
+                if(report.path.filename().wstring()==interrupted)interrupted.clear();
                 report={};refresh();break;
             }
         }
@@ -280,7 +283,12 @@ static LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM w,LPARAM l){
             case WM_SIZE:if(w!=SIZE_MINIMIZED&&app->c[table])app->layout();return 0;
             case WM_COMMAND:app->command(LOWORD(w),HIWORD(w));return 0;
             case WM_NOTIFY:app->notify((NMHDR*)l);return 0;
-            case WM_TIMER:if(app->ctl.busy)SetWindowTextW(app->c[status],app->ctl.read().c_str());return 0;
+            case WM_TIMER:
+                if(app->ctl.busy){
+                    W text=app->ctl.read();
+                    if(text!=getText(app->c[status]))SetWindowTextW(app->c[status],text.c_str());
+                }
+                return 0;
             case doneMsg:app->complete();return 0;
             case WM_CTLCOLORSTATIC:{
                 HDC dc=(HDC)w;SetBkColor(dc,RGB(244,248,249));SetTextColor(dc,(HWND)l==app->c[header]?RGB(0,105,91):RGB(29,54,63));return (LRESULT)app->background;

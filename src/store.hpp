@@ -58,7 +58,7 @@ struct Database {
         }
         ~Statement(){if(p)a.finalize(p);}
         void write(const W&data){
-            if(a.bind(p,1,data.data(),int(data.size()*2),nullptr)||a.step(p)!=101||a.reset(p))throw std::runtime_error("sqlite write");
+            if(a.bind(p,1,data.data(),int(data.size()*2),reinterpret_cast<Sql::Destructor>(INT_PTR(-1)))||a.step(p)!=101||a.reset(p))throw std::runtime_error("sqlite write");
         }
     };
     void exec(const char*sql){
@@ -95,6 +95,15 @@ struct Database {
         }
         exec("COMMIT");
     }
+    bool interrupted(){
+        Statement s(db,"SELECT item FROM history WHERE n=0");
+        if(a.step(s.p)!=100)return false;
+        int n=a.bytes(s.p,0);if(n<2||n>2048||n%2)return false;
+        auto ptr=a.blob(s.p,0);if(!ptr)return false;
+        W header(n/2,0);memcpy(header.data(),ptr,n);
+        auto fields=unpack(header);
+        return fields.size()==4&&fields[0]==L"InstallTracker/1"&&fields[1]==path.stem().wstring()&&fields[2]==L"Đang ghi";
+    }
     void read(std::vector<Row>&rows,W&reason,bool&partial){
         Statement get(db,"SELECT item FROM history ORDER BY n LIMIT 100002");
         bool first=true;size_t total=0;int rc=0;
@@ -119,6 +128,18 @@ struct Database {
         return sum;
     }
 };
+inline W findInterrupted(const fs::path&dir){
+    std::error_code ec;
+    auto until=Clock::now()+500ms;int inspected=0;
+    for(fs::directory_iterator i(dir,ec),end;!ec&&i!=end&&inspected<64&&Clock::now()<until;i.increment(ec)){
+        auto path=i->path();
+        if(path.extension()!=L".itdb"||!validKey(path.stem().wstring()))continue;
+        ++inspected;
+        try{Database saved(path,false);if(saved.interrupted())return path.filename().wstring();}
+        catch(...){continue;}
+    }
+    return {};
+}
 inline fs::path writeReports(const fs::path&dir,const std::vector<Row>&rows,bool share,bool partial){
     auto p=dir/(L"InstallTracker-"+guid());privateFolder(p,true);
     Export output(rows,share,partial);

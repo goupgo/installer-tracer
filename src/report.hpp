@@ -8,7 +8,7 @@ inline W html(const W&s){
     for(auto c:s)switch(c){
         case L'&':v+=L"&amp;";break;case L'<':v+=L"&lt;";break;
         case L'>':v+=L"&gt;";break;case L'"':v+=L"&quot;";break;case L'\'':v+=L"&#39;";break;
-        default:if(c>=32)v+=c;
+        default:if(c>=32||c==L'\n'||c==L'\r')v+=c;
     }
     return v;
 }

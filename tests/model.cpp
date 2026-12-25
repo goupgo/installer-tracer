@@ -33,6 +33,9 @@ int main(){
     Row tmp=sample;tmp.identity=L"2";tmp.state=L"Đã mất";tmp.before=tmp.after=0;
     Row missing=sample;missing.identity=L"3";missing.before=-1;
     auto v=volumes({sample,alias,tmp,missing}).at(L"C:");
+    Row otherDrive=sample;otherDrive.identity=L"4";otherDrive.name=L"D:\\demo";
+    Export distinctVolumes({sample,otherDrive},true,false);
+    assert(distinctVolumes.page.find(L"\nD:")!=W::npos);
     assert(v.delta==3<<20&&v.temporary==1&&v.unknownSize==1&&v.remaining==2);
     Limits l{100,20};assert(!l.warn(10,12)&&l.warn(80,10));assert(l.stop(30,10).empty());
     assert(!l.stop(50,20).empty()&&l.stop(120,22,true).empty());

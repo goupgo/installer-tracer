@@ -76,10 +76,21 @@ inline int collect(DWORD ui,const W &key){
             pending.erase(pending.begin(),pending.begin()+i);
         };
         bool requested=false;
+        auto nextHealth=Clock::now()+1s;
         while(!broken&&!trace.finished&&Clock::now()<born+123min){
             int k=readMsg(pipe.h,m);if(k<0)return 20;
             if(k){requested=m==Message{L"stop"};break;}
-            consume(false);Sleep(60);
+            consume(false);
+            if(Clock::now()>=nextHealth){
+                Trace::Props counters{};Trace::prepare(counters);
+                auto rc=ControlTraceW(trace.id,nullptr,&counters.p,EVENT_TRACE_CONTROL_QUERY);
+                U dropped=trace.dropped.load()+router.dropped;
+                if(!rc&&(counters.p.EventsLost||counters.p.RealTimeBuffersLost||dropped)){
+                    if(!sendMsg(pipe.h,{L"loss",num(counters.p.EventsLost),num(counters.p.RealTimeBuffersLost),num(dropped)}))broken=true;
+                }
+                nextHealth=Clock::now()+1s;
+            }
+            Sleep(60);
         }
         drainBy=Clock::now()+14500ms;
         trace.stop();consume(true);router.drain();
@@ -103,9 +114,10 @@ inline int special(int argc,wchar_t**argv){
 struct Session {
     Handle pipe,helper,target;
     Message stats;
+    W lossWarning;
     W key=guid();
     U epoch=0;
-    bool network=false,active=false,closing=false;
+    bool network=false,active=false,closing=false,armed=false;
     std::function<void(Row)> append;
     explicit Session(std::function<void(Row)> fn):append(std::move(fn)){}
     Message wait(Clock::time_point limit){
@@ -140,8 +152,14 @@ struct Session {
         if(m.size()!=2||m[0]!=L"ready")throw std::runtime_error("ready");
         network=m[1]==L"0";
     }
+    void arm(){
+        if(armed||active||closing||!sendMsg(pipe.h,{L"arm"})||wait(Clock::now()+4s)!=Message{L"armed"})throw std::runtime_error("arm");
+        armed=true;
+    }
     void launch(const W&path,const W&args=L"",std::function<bool()> validate={}){
-        if(active||closing||!sendMsg(pipe.h,{L"arm"})||wait(Clock::now()+4s)!=Message{L"armed"})throw std::runtime_error("arm");
+        if(!armed)arm();
+        if(active||closing)throw std::runtime_error("already launched");
+        armed=false;
         if(validate&&!validate())throw std::runtime_error("changed or cancelled");
         epoch=ticks();
         target=startExe(path,args);
@@ -156,6 +174,10 @@ struct Session {
             int k=readMsg(pipe.h,m);
             if(k==0)return;
             if(k<0)throw std::runtime_error("collector disconnected");
+            if(m[0]==L"loss"&&m.size()==4){
+                lossWarning=L"Ghi một phần  ·  Mất "+m[1]+L" sự kiện, "+m[2]+L" bộ đệm, "+m[3]+L" mục trong hàng đợi.";
+                continue;
+            }
             if(m[0]==L"done"&&m.size()==12){
                 stats=m;active=false;sendMsg(pipe.h,{L"ack"});return;
             }

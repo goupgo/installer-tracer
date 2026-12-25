@@ -99,6 +99,7 @@ inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,con
     s.prepare();
     if(!s.network&&MessageBoxW(parent,L"Thiếu nguồn mạng. Bạn muốn tiếp tục ghi một phần?",L"InstallTracker",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)throw std::runtime_error("network");
     if(ctl.stop||!input.same())throw std::runtime_error("changed or cancelled");
+    s.arm();
     auto start=Clock::now();last=start;
     s.launch(input.path,L"",[&]{return !ctl.stop&&input.same();});input.lock.reset();
     auto nextSave=start+500ms,update=start;U used=db.used();
@@ -125,6 +126,7 @@ inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,con
             if(limits.warn(elapsed,used))msg+=L"Đã dùng ít nhất 80% hạn mức. Có thể gia hạn một lần.";
             else if(!ctl.hold&&rootEnded&&t-last>=15s&&t>=suggestAt)msg+=L"Bộ cài gốc đã thoát và yên tĩnh 15 giây. Có thể còn gói phụ. Hãy chọn thời điểm dừng.";
             else msg+=L"Dừng theo dõi vẫn để bộ cài chạy. Hạn phiên "+num(ctl.minutes)+L" phút.";
+            if(!s.lossWarning.empty())msg+=L"\r\n"+s.lossWarning;
             ctl.say(msg);update=t+300ms;
         }
         Sleep(15);
@@ -148,7 +150,7 @@ inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,con
     rows.push_back({L"Phiên",L"Giới hạn nguồn",L"Sổ đăng ký",L"",L"Chưa xác minh đủ yêu cầu bị từ chối",unclear,
         L"Bài thử ghi vào khóa chỉ cho đọc bị Windows từ chối nhưng không có sự kiện tương ứng. Đừng suy ra mọi yêu cầu đều thành công."});
     rows.push_back({L"Phiên",L"Chất lượng",now(),s.network?L"Tiến trình, tệp, sổ đăng ký, mạng":L"Tiến trình, tệp, sổ đăng ký",report.reason,unclear,details});
-    Snapshot after;after.capture();before.compare(after,rows);
+    Snapshot after;after.capture();before.compare(after,rows);before.annotate(after,rows);
     package.check(rows);
     std::set<W> indirect;
     for(const auto&r:rows)if(r.group==L"Gói MSI"&&indirect.size()<12&&lower(r.name)!=lower(input.path)&&plain(r.name))indirect.insert(r.name);

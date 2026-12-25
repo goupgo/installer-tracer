@@ -32,7 +32,7 @@ inline int benchmark(const W&fixture){
         std::vector<Row> rows;
         Session s([&](Row r){rows.push_back(std::move(r));});
         auto before=Clock::now();
-        if(enabled)s.prepare();
+        if(enabled){s.prepare();s.arm();}
         auto launch=Clock::now();
         Handle plainRun;
         if(enabled)s.launch(fixture,L"batch "+key);
@@ -48,6 +48,10 @@ inline int benchmark(const W&fixture){
         }while(Clock::now()<until);
         auto exited=Clock::now();
         DWORD code=0;if(!GetExitCodeProcess(p,&code)||code)return 3;
+        FILETIME birth{},finish{},kernel{},user{};
+        if(!GetProcessTimes(p,&birth,&finish,&kernel,&user))return 6;
+        U startTicks=(U(birth.dwHighDateTime)<<32)|birth.dwLowDateTime;
+        U endTicks=(U(finish.dwHighDateTime)<<32)|finish.dwLowDateTime;
         if(enabled)s.stop();
         auto finished=Clock::now();
         if(!fs::exists(dir/L"99.txt"))return 4;
@@ -56,7 +60,7 @@ inline int benchmark(const W&fixture){
         U totalWrites=writes(ui)-writes0+(enabled?writes(s.helper.h):0);
         std::cout<<std::fixed<<std::setprecision(2)<<"MEASURE pair="<<round/2+1<<" capture="<<enabled
             <<" prepare_ms="<<Ms(launch-before).count()<<" elapsed_ms="<<Ms(exited-launch).count()
-            <<" stop_ms="<<Ms(finished-exited).count()<<" private_sample="<<peak
+            <<" process_ms="<<double(endTicks-startTicks)/10000<<" stop_ms="<<Ms(finished-exited).count()<<" private_sample="<<peak
             <<" cpu_ms="<<double(totalCpu)/10000<<" io_written="<<totalWrites<<" rows="<<rows.size()<<std::endl;
     }
     return 0;

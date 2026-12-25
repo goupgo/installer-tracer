@@ -95,7 +95,14 @@ struct Trace {
                 e.name=f.str(L"BaseName");e.detail=f.str(L"RelativeName");
                 e.irp=f.value(L"BaseObject");e.size=f.value(L"Disposition");
             }else if(n!=13)e.name=f.str(L"KeyName");
-            if(n==5||n==6)e.detail=f.str(L"ValueName");
+            if(n==5||n==6){
+                e.detail=f.str(L"ValueName");
+                if(e.detail.empty()){
+                    PROPERTY_DATA_DESCRIPTOR d{};d.PropertyName=(ULONGLONG)L"ValueName";d.ArrayIndex=ULONG_MAX;
+                    ULONG count=0;
+                    if(TdhGetPropertySize(r,0,nullptr,1,&d,&count)!=ERROR_SUCCESS){e.detail=L"(chưa giải mã tên giá trị)";++bad;}
+                }
+            }
             // No CapturedData, PreviousData, command lines, or payloads.
         }else if(g==sources[3]){
             if(n!=10&&n!=11&&n!=12&&n!=26&&n!=27&&n!=28&&n!=42&&n!=43&&n!=58&&n!=59)return;

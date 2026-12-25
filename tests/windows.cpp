@@ -53,6 +53,7 @@ int lifecycle(const W&fixture){
         rows.push_back({file,L"Tạo",L"test.txt",L"",ok,direct,L"private",L"1",0,4});
         db.save(rows,0);
     }
+    if(findInterrupted(root)!=p.filename().wstring())return 19;
     Report r;r.read(p);
     if(!r.partial||r.rows.size()!=1||r.rows[0].fields()!=rows[0].fields())return 20;
     auto saved=writeReports(root,rows,true,true);
@@ -136,12 +137,20 @@ int wmain(int argc,wchar_t**argv){
         std::vector<Row> rows;
         Session s([&](Row r){rows.emplace_back(std::move(r));});
         s.prepare();std::cout<<"Readiness mask 7. Network enabled "<<s.network<<std::endl;
+        Snapshot first;first.scan(HKEY_CURRENT_USER,f.sub,0,0);
         s.launch(fixture,L"main "+f.key);
         auto noise=startExe(fixture,L"noise "+f.key,false,SW_HIDE);
         auto limit=Clock::now()+12s;
         while(Clock::now()<limit&&!fs::exists(f.base/L"C.marker")){s.pump();Sleep(25);}
         for(int i=0;i<20;i++){s.pump();Sleep(25);}
         s.stop();s.stop();
+        Snapshot finalState;finalState.scan(HKEY_CURRENT_USER,f.sub,0,0);first.annotate(finalState,rows);
+        int added=0,changed=0;
+        for(const auto&r:rows){
+            if(r.state==L"Mới so với đầu phiên")++added;
+            if(r.state==L"Đã đổi so với đầu phiên")++changed;
+        }
+        std::cout<<"T02 exact key baseline new="<<added<<" changed="<<changed<<std::endl;
         DWORD rc=999;GetExitCodeProcess(s.target.h,&rc);
         int actual=0,values=0;
         for(auto &p:fs::recursive_directory_iterator(f.base))if(p.path().extension()==L".dat")++actual;
@@ -186,7 +195,7 @@ int wmain(int argc,wchar_t**argv){
         std::cout<<"T01 created="<<created.size()<<" removed="<<removed.size()<<" renamed="<<moved.size()<<" on disk="<<actual<<std::endl;
         std::cout<<"T02 values="<<keys.size()<<" denial="<<denied<<std::endl;
         std::cout<<"T03 stages="<<markers.size()<<" T06 noise attributed="<<noiseAttributed<<std::endl;
-        if(procs!=3||markers.size()!=3||noiseAttributed||created.size()!=100||written.size()!=100||removed.size()!=10||moved.size()!=5||keys.size()!=25||denied!=1)return 5;
+        if(procs!=3||markers.size()!=3||noiseAttributed||created.size()!=100||written.size()!=100||removed.size()!=10||moved.size()!=5||keys.size()!=25||added!=20||changed!=5||denied!=1)return 5;
         return 0;
     }catch(const std::exception&e){std::cerr<<"Test exception "<<e.what()<<std::endl;return 1;}
 }

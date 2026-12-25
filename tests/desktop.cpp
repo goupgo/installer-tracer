@@ -51,6 +51,15 @@ int wmain(int argc,wchar_t**argv){
         std::vector<Row> growing={{file,L"Ghi",data.wstring(),L"",ok,direct}};
         reconcile(growing,before);requireTest(volumes(growing).begin()->second.delta==3u<<20,"5 to 8 MiB");
         std::cout<<"T08 5 to 8 MiB real file delta 3 MiB passed\n";
+        std::vector<Row> cycle={{file,L"Đổi tên",L"A",L"B",ok,direct},{file,L"Đổi tên",L"B",L"A",ok,direct}};
+        reconcile(cycle);
+        requireTest(cycle[0].state.starts_with(L"Chu trình")&&cycle[1].after<0,"cycle");
+        auto loop=dir/L"loop";
+        if(CreateSymbolicLinkW(loop.c_str(),dir.c_str(),SYMBOLIC_LINK_FLAG_DIRECTORY)){
+            requireTest(!plain((loop/L"file.txt").wstring()),"reparse scope");
+            RemoveDirectoryW(loop.c_str());
+            std::cout<<"T20 directory reparse cycle and rename cycle passed\n";
+        }else std::cout<<"T20 directory reparse creation unavailable, rename cycle passed\n";
         testMenu();testUI();
         Control ctl;Report report;
         std::jthread stopper([&](std::stop_token end){

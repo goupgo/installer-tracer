@@ -56,9 +56,27 @@ struct Setting { W group,label,value; };
 struct Snapshot {
     std::map<W,Setting> items;
     std::set<W> gaps;
+    // Only exact, known key paths may supply a before/after value classification.
+    std::map<W,W> fingerprints;
+    std::set<W> completeKeys;
+    void annotate(const Snapshot&after,std::vector<Row>&rows)const{
+        for(auto&r:rows){
+            if(r.group!=reg||r.action!=L"Đặt giá trị"||r.result!=ok)continue;
+            W key=lower(r.name),id=key+L"\n"+lower(r.other);
+            if(!completeKeys.count(key)||!after.completeKeys.count(key)||!after.fingerprints.count(id))continue;
+            auto prior=fingerprints.find(id);
+            r.state=prior==fingerprints.end()?L"Mới so với đầu phiên":prior->second==after.fingerprints.at(id)?
+                L"Không đổi so với đầu phiên":L"Đã đổi so với đầu phiên";
+            r.reason+=L". Đối chiếu hai mốc, không suy ra giá trị cũ tại từng lần ghi.";
+        }
+    }
     W start,finish;
     void scan(HKEY root,W path,REGSAM view,int kind){
         W prefix=(root==HKEY_CURRENT_USER?W(L"HKCU"):W(L"HKLM"))+(view==KEY_WOW64_32KEY?L" [32]\\":L" [64]\\")+path;
+        W absolute;
+        if(kind==0&&view!=KEY_WOW64_32KEY){
+            absolute=lower((root==HKEY_CURRENT_USER?L"\\Registry\\User\\"+userSid()+L"\\":W(L"\\Registry\\Machine\\"))+path);
+        }
         HKEY raw=nullptr;
         auto rc=RegOpenKeyExW(root,path.c_str(),0,KEY_READ|view,&raw);
         if(rc==ERROR_FILE_NOT_FOUND||rc==ERROR_PATH_NOT_FOUND)return;
@@ -80,10 +98,13 @@ struct Snapshot {
             DWORD n=DWORD(name.size()),len=DWORD(buf.size()),type=0;
             LONG code=kind==0?RegEnumValueW(raw,i,name.data(),&n,nullptr,&type,buf.data(),&len):
                 RegEnumKeyExW(raw,i,name.data(),&n,nullptr,nullptr,nullptr,nullptr);
-            if(code==ERROR_NO_MORE_ITEMS)break;
+            if(code==ERROR_NO_MORE_ITEMS){if(!absolute.empty()&&!gaps.count(prefix))completeKeys.insert(absolute);break;}
             if(code){gaps.insert(prefix);continue;}
             W child=name.substr(0,n),id=prefix+L"\\"+child;
-            if(kind==0)items[id]={L"Cấu hình",id,num(type)+L"/"+fingerprint(buf.data(),len)};
+            if(kind==0){
+                items[id]={L"Cấu hình",id,num(type)+L"/"+fingerprint(buf.data(),len)};
+                if(!absolute.empty())fingerprints[absolute+L"\n"+lower(child)]=items[id].value;
+            }
             else {
                 Key k(raw,child,KEY_READ|view);
                 if(!k.h){gaps.insert(prefix);continue;}
@@ -179,7 +200,12 @@ struct Package {
         for(auto&c:components){
             wchar_t dest[32768]{};DWORD size=32768;
             if(MsiGetComponentPathW(product.c_str(),c.c_str(),dest,&size)!=INSTALLSTATE_LOCAL)continue;
-            wchar_t client[39]{};bool shared=MsiEnumClientsW(c.c_str(),1,client)==ERROR_SUCCESS;
+            wchar_t client[39]{};bool shared=false;
+            // MSI enumeration must start at zero on the same thread. Client order is undefined.
+            for(DWORD index=0;index<256;++index){
+                if(MsiEnumClientsW(c.c_str(),index,client)!=ERROR_SUCCESS)break;
+                if(_wcsicmp(client,product.c_str())!=0){shared=true;break;}
+            }
             Row row{localPath(dest)?file:reg,L"Thành phần MSI",dest,c,L"Đã đăng ký",linked,
                 (shared?W(L"Dùng chung · "):W(L"Chưa rõ quyền sở hữu · "))+product};
             rows.push_back(std::move(row));
