@@ -64,15 +64,15 @@ def test_actions():
         assert re.fullmatch(r"actions/(?:checkout|upload-artifact)@[0-9a-f]{40}",action)
     def automatic(event, ref):
         if event == "push":
-            return ref in ("main", "feature/install-tracker")
+            return ref in ("main", "feature/install-tracker", "fix/explorer-selection")
         if event == "pull_request":
-            return "pull_request:" in workflow and ref != "feature/install-tracker"
+            return "pull_request:" in workflow and ref not in ("feature/install-tracker", "fix/explorer-selection")
         return False
     assert automatic("push","main")
     assert not automatic("push","v1.0.0")
     assert not automatic("cancelled","main")
     assert not automatic("workflow_run","main")
-    for ref in ("feature/install-tracker","another-branch"):
+    for ref in ("feature/install-tracker","fix/explorer-selection","another-branch"):
         assert int(automatic("push",ref))+int(automatic("pull_request",ref))<=1
     print("T22 workflow and trigger simulation passed")
 

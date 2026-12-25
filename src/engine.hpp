@@ -59,6 +59,33 @@ inline W version(){
     if(!fn||fn(&v))return L"Windows";
     return L"Windows "+num(v.dwMajorVersion)+L"."+num(v.dwMinorVersion)+L"."+num(v.dwBuildNumber);
 }
+// Shared with the high-volume installer check. Apply limits to the
+// retained report and keep the raw event count separate.
+struct CaptureBuffer {
+    std::vector<Row>& rows;
+    U procs=0,files=0,registry=0,ram=0;bool overflow=false,rootEnded=false;
+    W root;
+    Clock::time_point last=Clock::now();
+    std::map<W,size_t> aggregate;
+    std::set<W> distinct;
+    U events=0;
+    void append(Row r){
+        ++events;
+        if(overflow)return;
+        if(rows.size()>=60000||ram>=48*1024*1024){overflow=true;return;}
+        last=Clock::now();
+        if(r.group==proc&&r.action==L"Mở"){if(root.empty())root=r.actor;procs++;}
+        if(r.group==proc&&r.action==L"Thoát"&&root==r.actor)rootEnded=true;
+        if(r.group==file&&distinct.insert(r.name).second)++files;
+        if(r.group==reg)++registry;
+        if((r.group==file&&r.action==L"Ghi")||r.group==net){
+            W k=pack({r.actor,r.action,r.name,r.other,r.result});
+            auto [ix,added]=aggregate.emplace(k,rows.size());
+            if(!added){auto &old=rows[ix->second];old.bytes+=r.bytes;old.count++;return;}
+        }else if(r.group==file&&(r.action==L"Xóa"||r.action==L"Đổi tên"))aggregate.clear();
+        ram+=sizeof(r)+pack(r.fields()).size()*2;rows.emplace_back(std::move(r));
+    }
+};
 inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,const fs::path&dir){
     if(!plain(dir.wstring())||fs::space(dir).available<(32ull<<20))throw std::runtime_error("storage");
     report.path=dir/(guid()+L".itdb");
@@ -75,26 +102,11 @@ inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,con
     }
     Snapshot before;before.capture();Package package(input.path);
     if(ctl.stop)throw std::runtime_error("cancel");
-    U procs=0,files=0,registry=0,ram=0;bool overflow=false,rootEnded=false;
-    W root;
-    auto last=Clock::now();
-    std::map<W,size_t> aggregate;
-    std::set<W> distinct;
-    Session s([&](Row r){
-        if(overflow)return;
-        if(rows.size()>=60000||ram>=48*1024*1024){overflow=true;return;}
-        last=Clock::now();
-        if(r.group==proc&&r.action==L"Mở"){if(root.empty())root=r.actor;procs++;}
-        if(r.group==proc&&r.action==L"Thoát"&&root==r.actor)rootEnded=true;
-        if(r.group==file&&distinct.insert(r.name).second)++files;
-        if(r.group==reg)++registry;
-        if((r.group==file&&r.action==L"Ghi")||r.group==net){
-            W k=pack({r.actor,r.action,r.name,r.other,r.result});
-            auto [ix,added]=aggregate.emplace(k,rows.size());
-            if(!added){auto &old=rows[ix->second];old.bytes+=r.bytes;old.count++;return;}
-        }else if(r.group==file&&(r.action==L"Xóa"||r.action==L"Đổi tên"))aggregate.clear();
-        ram+=sizeof(r)+pack(r.fields()).size()*2;rows.emplace_back(std::move(r));
-    });
+    CaptureBuffer buffer{rows};
+    auto &last=buffer.last;
+    auto &overflow=buffer.overflow;
+    auto &rootEnded=buffer.rootEnded;
+    Session s([&](Row r){buffer.append(std::move(r));});
     ctl.say(L"Đang chờ quyền quản trị cho bộ ghi và kiểm tra ba nguồn bắt buộc…");
     s.prepare();
     if(!s.network&&MessageBoxW(parent,L"Thiếu nguồn mạng. Bạn muốn tiếp tục ghi một phần?",L"InstallTracker",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)throw std::runtime_error("network");
@@ -122,7 +134,7 @@ inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,con
         }
         if(t>=update){
             W msg=L"Đang theo dõi  ·  "+leaf(input.path)+L"  ·  "+num(elapsed/1000)+L" giây\r\n"+
-                num(procs)+L" tiến trình   ·   "+num(files)+L" đường dẫn   ·   "+num(registry)+L" thao tác sổ đăng ký   ·   "+num(used/1024)+L" KiB\r\n";
+                num(buffer.procs)+L" tiến trình   ·   "+num(buffer.files)+L" đường dẫn   ·   "+num(buffer.registry)+L" thao tác sổ đăng ký   ·   "+num(used/1024)+L" KiB\r\n";
             if(limits.warn(elapsed,used))msg+=L"Đã dùng ít nhất 80% hạn mức. Có thể gia hạn một lần.";
             else if(!ctl.hold&&rootEnded&&t-last>=15s&&t>=suggestAt)msg+=L"Bộ cài gốc đã thoát và yên tĩnh 15 giây. Có thể còn gói phụ. Hãy chọn thời điểm dừng.";
             else msg+=L"Dừng theo dõi vẫn để bộ cài chạy. Hạn phiên "+num(ctl.minutes)+L" phút.";
@@ -155,7 +167,7 @@ inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,con
     std::set<W> indirect;
     for(const auto&r:rows)if(r.group==L"Gói MSI"&&indirect.size()<12&&lower(r.name)!=lower(input.path)&&plain(r.name))indirect.insert(r.name);
     for(const auto&path:indirect)Package(path).check(rows,false);
-    for(auto&r:rows)if(input.msi&&r.group==proc&&r.action==L"Thoát"&&r.actor==root&&lower(leaf(r.name))==L"msiexec.exe"){
+    for(auto&r:rows)if(input.msi&&r.group==proc&&r.action==L"Thoát"&&r.actor==buffer.root&&lower(leaf(r.name))==L"msiexec.exe"){
         r.reason=L"Mã trả về Windows Installer · "+msiResult(std::stoul(r.result));
     }
     if(!before.gaps.empty()||!after.gaps.empty())missing=true;

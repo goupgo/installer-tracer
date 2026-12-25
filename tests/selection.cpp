@@ -50,22 +50,21 @@ static int observeDiscord(const W&path){
     Selection input(path);
     checkThat(input.publisher.find(L"Discord Inc.")!=W::npos&&input.path.ends_with(L"DiscordSetup.exe"),"publisher or filename");
     std::vector<Row> rows;
-    Session session([&](Row r){
-        if(rows.size()>=60000)throw std::runtime_error("observation cap");
-        rows.push_back(std::move(r));
-    });
+    CaptureBuffer buffer{rows};
+    Session session([&](Row r){buffer.append(std::move(r));});
     session.prepare();
     std::cout<<"DISCORD readiness=1 network="<<session.network<<std::endl;
     session.launch(path,L"-s",[&]{return input.same();});input.lock.reset();
     auto start=Clock::now(),quiet=start;
-    size_t old=0;DWORD exitCode=STILL_ACTIVE;
+    U old=0;DWORD exitCode=STILL_ACTIVE;
     const auto target=base/L"app-1.0.9275"/L"Discord.exe";
     while(Clock::now()-start<120s&&session.active){
         session.pump();
-        if(old!=rows.size()){old=rows.size();quiet=Clock::now();}
+        if(old!=buffer.events){old=buffer.events;quiet=Clock::now();}
         if(!GetExitCodeProcess(session.target.h,&exitCode))break;
         if(exitCode!=STILL_ACTIVE&&Clock::now()-quiet>15s)break;
-        Sleep(60);
+        if(buffer.overflow)break;
+        Sleep(15);
     }
     session.stop();
     const auto update=base/L"Update.exe";
@@ -96,6 +95,9 @@ static int observeDiscord(const W&path){
     std::cout<<"DISCORD actualUpdate="<<hasUpdate<<" actualApp="<<hasApp<<" observedUpdate="<<observedUpdate<<" observedApp="<<observedApp<<std::endl;
     std::cout<<"DISCORD lost="<<std::stoull(m[1])<<" lostBuffers="<<std::stoull(m[2])<<" dropped="<<std::stoull(m[3])<<" decode="<<std::stoull(m[4])
         <<" unmatched="<<std::stoull(m[5])<<" cuts="<<std::stoull(m[6])<<" rootLinked="<<std::stoull(m[8])<<" stopped="<<std::stoull(m[9])<<std::endl;
+    std::cout<<"DISCORD raw="<<buffer.events<<" retainedBytes="<<buffer.ram<<" overflow="<<buffer.overflow
+        <<" rootExit="<<buffer.rootEnded<<" requested="<<std::stoull(m[11])<<std::endl;
+    if(buffer.overflow||!buffer.rootEnded||m[11]!=L"1")return 13;
     if(exitCode!=0||!hasUpdate||!hasApp)return 10;
     if(!roots||!updaters||!observedApp||!observedUpdate||m[8]!=L"1"||m[9]!=L"1")return 11;
     if(m[1]!=L"0"||m[2]!=L"0"||m[3]!=L"0"||m[4]!=L"0"||m[6]!=L"0"||m[10]!=L"0")return 12;
