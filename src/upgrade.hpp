@@ -42,6 +42,12 @@ inline W priorMenu(){
     }
     return path;
 }
+inline bool orphanMenu(const W&path){
+    if(path.empty()||!plain(path)||lower(leaf(path))!=L"installtracker.exe")return false;
+    auto attr=GetFileAttributesW(path.c_str());
+    auto code=GetLastError();
+    return attr==INVALID_FILE_ATTRIBUTES&&(code==ERROR_PATH_NOT_FOUND||code==ERROR_FILE_NOT_FOUND);
+}
 inline W oldVersion(const fs::path&base){
     if(base.empty()||base==base.root_path()||fs::equivalent(base,fs::path(exe()).parent_path()))return {};
     auto app=inspectOld(base/L"InstallTracker.exe",Part::Package);
@@ -54,10 +60,12 @@ inline bool hasSidecars(const fs::path&p){
 }
 inline std::vector<Candidate> upgradePlan(const fs::path&base,const fs::path&logs,const W&registered){
     std::vector<Candidate> plan;
+    bool stale=orphanMenu(registered);
+    if(stale)plan.push_back({Part::Verb,registered,L"Sửa lệnh trỏ đến tệp đã mất"});
     if(!base.empty()){
         W version=oldVersion(base);
         if(version.empty())throw std::runtime_error("unsupported build");
-        if(!registered.empty()&&fs::equivalent(registered,base/L"InstallTracker.exe"))
+        if(!stale&&!registered.empty()&&fs::equivalent(registered,base/L"InstallTracker.exe"))
             plan.push_back({Part::Verb,registered,L"Chuyển menu sang bản mới"});
         for(auto&e:legacyFiles)if(version==e.version){
             try{

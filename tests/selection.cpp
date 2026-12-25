@@ -72,6 +72,7 @@ static int observeDiscord(const W&path){
     int roots=0,updaters=0,discord=0,regWrites=0,network=0,otherChildren=0,errors=0;
     std::set<W> writes;
     for(const auto &r:rows){
+        if(r.group==L"Phiên"&&r.action==L"Đường dẫn")std::cout<<"DISCORD names "<<utf8(r.reason)<<std::endl;
         if(r.group==proc&&r.action==L"Mở"){
             auto name=lower(leaf(r.name));
             if(name==L"discordsetup.exe")roots++;

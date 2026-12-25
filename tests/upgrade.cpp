@@ -28,6 +28,11 @@ int wmain(){
     std::ofstream(dir/(guid()+L".itdb"))<<"not a database";
     std::ofstream(dir/L"InstallTracker.exe")<<"unknown executable";
     check(oldVersion(dir).empty(),"unknown build");
+    auto missing=(root/L"Temporary"/L"InstallTracker.exe").wstring();
+    auto recover=upgradePlan({},dir,missing);
+    check(orphanMenu(missing)&&!orphanMenu(unknown.wstring())&&!orphanMenu((dir/L"InstallTracker.exe").wstring()),"stale command recognition");
+    check(recover.size()==2&&recover[0].kind==Part::Verb&&recover[1].path==old,"recover temporary menu");
+    std::cout<<"UPGRADE missing archive executable can be re-linked explicitly"<<std::endl;
     auto rows=upgradePlan({},dir,L"");
     std::cout<<"UPGRADE eligible="<<rows.size()<<std::endl;
     check(rows.size()==1&&rows[0].path==old,"history filter");

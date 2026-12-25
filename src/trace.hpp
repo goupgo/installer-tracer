@@ -13,7 +13,7 @@ constexpr GUID sources[]={
 // independently. Never reinterpret a successful write as a failed one.
 constexpr GUID classicRegistry{0xae53722e,0xc863,0x11d2,{0x86,0x59,0x00,0xc0,0x4f,0xa3,0x21,0xa1}};
 #endif
-constexpr U keywords[]={0x10,0x1ee0,0x7301,0x30};
+constexpr U keywords[]={0x10,0x1ef0,0x7301,0x30};
 constexpr wchar_t traceName[]=L"InstallTracker.LocalCapture";
 struct Fields {
     EVENT_RECORD *r;
@@ -58,10 +58,13 @@ struct Trace {
         U irp=0,obj=0;D amount=0;
         memcpy(&irp,bytes+pos,8);
         memcpy(&obj,bytes+pos+(v?8:16),8);
-        if(write)memcpy(&amount,bytes+(v?36:40),4);
+        if(write){
+            memcpy(&amount,bytes+(v?36:40),4);
+            memcpy(&e.fileKey,bytes+(v?24:32),8);
+        }
         if(!known){
             bool matches=irp&&obj&&irp==f.value(L"Irp")&&obj==f.value(L"FileObject")&&
-                (!write||amount==f.value(L"IOSize",~U(0)));
+                (!write||(amount==f.value(L"IOSize",~U(0))&&e.fileKey==f.value(L"FileKey",~U(0))));
             if(!matches)return false;
             known=1;
         }
@@ -90,14 +93,20 @@ struct Trace {
             else e.status=D(f.value(L"ExitCode",unknown));
             if(!e.pid||!e.born){++bad;return;}
         }else if(g==sources[1]){
-            if(n!=12&&n!=14&&n!=16&&n!=18&&n!=19&&n!=24&&n!=26&&n!=27&&n!=29&&n!=30)return;
+            if(n!=10&&n!=11&&n!=12&&n!=14&&n!=16&&n!=18&&n!=19&&n!=24&&n!=26&&n!=27&&n!=28&&n!=29&&n!=30)return;
             if(n!=24 && (e.pid==ui||e.pid==self)){++excluded;return;}
-            if(n==24 && h.EventDescriptor.Version==0 && !(h.Flags&EVENT_HEADER_FLAG_32_BIT_HEADER) && r->UserDataLength==20){
+            if(n==10||n==11||n==28){
+                e.k=n==10?FileLabel:ForgetLabel;
+                e.fileKey=f.value(L"FileKey");
+                if(!e.fileKey)return;
+                if(n==10)e.name=f.str(L"FileName");
+            }else if(n==24 && h.EventDescriptor.Version==0 && !(h.Flags&EVENT_HEADER_FLAG_32_BIT_HEADER) && r->UserDataLength==20){
                 auto b=(BYTE*)r->UserData;
                 e.k=End;memcpy(&e.irp,b,8);memcpy(&e.size,b+8,8);memcpy(&e.status,b+16,4);
             }else if(!fixedFile(f,n,e)){
                 e.irp=f.value(L"Irp");
                 if(n!=24)e.object=f.value(L"FileObject");
+                if(n==16||n==18||n==19||n==26||n==27||n==29)e.fileKey=f.value(L"FileKey");
                 switch(n){
                     case 12:case 30:e.k=n==12?Open:NewFile;e.name=f.str(L"FileName");break;
                     case 14:e.k=Close;break;

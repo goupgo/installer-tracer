@@ -11,13 +11,14 @@ struct Report {
         rows.clear();Database db(p,false);db.read(rows,reason,partial);path=p;
     }
     W overview()const{
-        W detail;size_t missing=0,products=0;
+        W detail,counts;size_t missing=0,products=0;
         for(auto&r:rows){
             if(r.group==L"Sản phẩm")products++;
             if(r.confidence==unclear)missing++;
             if(r.group==L"Phiên"&&r.action==L"Chất lượng")detail=r.reason;
+            if(r.group==L"Phiên"&&(r.action==L"Hàng đợi"||r.action==L"Đối chiếu sự kiện"))counts+=L"   ·   "+r.result;
         }
-        return (partial?W(L"Ghi một phần  ·  "):W(L"Đã dừng  ·  "))+reason+L"\r\n"+summary(rows)+
+        return (reason.empty()?W(L"Đã lưu kết quả"):reason)+counts+L"\r\n"+summary(rows)+
           L"\r\n"+num(products)+L" mục sản phẩm  ·  "+num(missing)+L" mục chưa rõ  ·  "+detail;
     }
     size_t rescan(){
@@ -80,7 +81,7 @@ struct CaptureBuffer {
         if(r.group==file&&distinct.insert(r.name).second)++files;
         if(r.group==reg)++registry;
         if((r.group==file&&r.action==L"Ghi")||r.group==net){
-            W k=pack({r.actor,r.action,r.name,r.other,r.result});
+            W k=pack({r.actor,r.action,r.name,r.other,r.result,r.confidence,r.reason});
             auto [ix,added]=aggregate.emplace(k,rows.size());
             if(!added){auto &old=rows[ix->second];old.bytes+=r.bytes;old.count+=r.count;return;}
         }else if(r.group==file&&(r.action==L"Xóa"||r.action==L"Đổi tên"))aggregate.clear();

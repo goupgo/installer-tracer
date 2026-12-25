@@ -180,6 +180,10 @@ inline int collect(DWORD ui,const W &key){
         auto drainBy=Clock::now()+14500ms;
         trace.stop();consume(true);router.drain();sender.flush();
         if(withTasks&&!sender.failed){
+            W info=L"Ghi "+num(router.missingWrites)+L", đổi tên "+num(router.missingRename)+L", xóa "+num(router.missingRemove)+
+                L", thao tác khác không có tên "+num(router.unnamed)+L". Khớp bổ sung theo mã tệp "+num(router.recoveredByKey)+
+                L". Mục ghép bổ sung không được tính vào dung lượng đã xác nhận.";
+            sender.append({L"Phiên",L"Đường dẫn",L"Phân loại lượt thiếu tên",L"",num(router.noFile)+L" lượt",direct,info});
             auto available=std::chrono::duration_cast<std::chrono::milliseconds>(drainBy-Clock::now())-500ms;
             if(available>=100ms){
                 auto changes=taskChanges(tasksBefore,taskSnapshot(std::min(2500ms,available)));

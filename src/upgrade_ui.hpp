@@ -70,7 +70,7 @@ struct UpgradeDialog {
         if(chosen.size()>12){tell(w,L"Mỗi lần chọn tối đa 12 mục để kiểm tra trong phần xem trước.");return;}
         if(priorMenu()!=registered){tell(w,L"Menu đã thay đổi. Hãy mở lại cửa sổ nâng cấp.");return;}
         for(auto r:chosen)if(r->kind==Part::Package&&r->path.filename()==L"InstallTracker.exe"&&
-           !registered.empty()&&fs::equivalent(registered,r->path)&&!migrate){
+           !registered.empty()&&!orphanMenu(registered)&&fs::equivalent(registered,r->path)&&!migrate){
             tell(w,L"Menu đang dùng tệp này. Hãy chọn Chuyển menu hoặc giữ tệp chạy cũ.");return;
         }
         fs::path dest;

@@ -26,10 +26,15 @@ int wmain(){
     App app;
     WNDCLASSW wc{};wc.lpfnWndProc=windowProc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=cls;
     if(!RegisterClassW(&wc))return 1;
-    auto h=CreateWindowExW(0,cls,L"Test",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,0,0,1200,760,nullptr,nullptr,wc.hInstance,&app);
+    // WM_PRINT positions children relative to the non-client origin. A borderless
+    // test host keeps the exported client image and the child controls aligned.
+    auto h=CreateWindowExW(0,cls,L"Test",WS_POPUP|WS_CLIPCHILDREN,0,0,1200,760,nullptr,nullptr,wc.hInstance,&app);
     if(!h)return 2;
     app.dir=L"D:\\InstallTracker";app.refresh();app.navigate(navHome);
     ShowWindow(h,SW_SHOWNOACTIVATE);UpdateWindow(h);
+    app.sessions={{L"",L"Example.exe",L"23/12/2026   14:26:07",L"Ghi một phần",L"128,5 KiB"},
+                  {L"",L"Cài đặt mẫu.msi",L"23/12/2026   10:02:19",L"Đã lưu",L"40,0 KiB"}};
+    app.displayRecent();app.layout();
     if(!paintTest(h,"bin/home.bmp",1200,760))return 3;
     app.navigate(navTools);if(!paintTest(h,"bin/tools.bmp",930,595))return 4;
     app.report.rows={{L"Phiên",L"Tệp đã chọn",L"D:\\Test\\Example.exe",L"",L"Chưa ký",unclear},
@@ -37,7 +42,7 @@ int wmain(){
         {file,L"Tạo",L"D:\\Example\\guide.txt",L"",ok,direct,L"Tệp minh họa",L"17",10000,0,1,L"Còn tồn tại",L"170",L"",0,234},
         {reg,L"Đặt giá trị",L"HKCU\\Software\\Example",L"Demo",ok,direct},
         {L"Phiên",L"Chất lượng",L"Đối chiếu",L"",L"Người dùng dừng",unclear,L"Số liệu giả lập để kiểm tra giao diện."}};
-    app.report.partial=true;app.refresh();app.navigate(navReport);
+    app.report.partial=true;app.report.reason=L"Dữ liệu minh họa";app.refresh();app.navigate(navReport);
     if(!paintTest(h,"bin/session.bmp",1200,760))return 5;
     DestroyWindow(h);
     std::cout<<"UI screenshots rendered using synthetic content"<<std::endl;return 0;

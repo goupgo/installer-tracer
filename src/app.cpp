@@ -62,7 +62,7 @@ struct App {
     std::vector<Recent> sessions;
     Control ctl;
     std::thread worker;
-    bool recording=false,fallback=false,limited=false,ready=false;
+    bool recording=false,fallback=false,limited=false,ready=false,missingMenu=false;
     W error,interrupted;
     int px(int x)const{return MulDiv(x,dpi,96);}
     HFONT type(int height,int weight){
@@ -135,7 +135,7 @@ struct App {
             g.text(recording?L"Trạng thái bộ ghi":L"Trạng thái",headline,k.teal,m+22,top+14,span-44,32);
             g.text(recording?L"Dừng ghi vẫn để bộ cài tiếp tục chạy. Bạn có thể thu nhỏ cửa sổ này.":L"Vui lòng đợi trong khi ứng dụng xử lý dữ liệu.",font,k.subtle,m+22,h-bottom-51,span-44,32);
         }else if(page==navTools){
-            W menuText=L"Thêm lệnh “Cài đặt và theo dõi” cho EXE và MSI.";
+            W menuText=missingMenu?L"Lệnh cũ trỏ đến tệp đã mất. Chọn Sửa menu.":L"Thêm lệnh “Cài đặt và theo dõi” cho EXE và MSI.";
             const W labels[]={L"Thư mục lịch sử",L"Menu chuột phải",L"Nâng cấp InstallTracker",L"Vị trí Discord · Thử nghiệm"};
             const W notes[]={dir.wstring(),menuText,L"Chọn tệp cũ để dọn hoặc giữ lại lịch sử.",L"Chuyển chương trình hoặc dữ liệu sang ổ khác."};
             for(int i=0;i<4;i++){
@@ -182,12 +182,13 @@ struct App {
         }
         W foot;
         if(fallback)foot=L"Không truy cập được nơi lưu cũ. Đang dùng thư mục mặc định.";
+        else if(missingMenu&&!view)foot=L"Sửa menu cũ trong Công cụ";
         else if(view)foot=num(display.size())+L" / "+num(report.rows.size())+L" dòng";
         else if(!interrupted.empty())foot=L"Có phiên gián đoạn";
         else if(limited)foot=L"Chỉ hiện một phần lịch sử";
         else foot=L"Lưu trên máy";
-        int fw=fallback?450:limited?188:170;
-        g.text(foot,captionFont,fallback||limited||!interrupted.empty()?k.rust:k.teal,m,h-bottom,fw,bottom);
+        int fw=fallback?450:missingMenu?240:limited?188:170;
+        g.text(foot,captionFont,fallback||missingMenu||limited||!interrupted.empty()?k.rust:k.teal,m,h-bottom,fw,bottom);
         g.text(dir.wstring(),captionFont,k.subtle,m+fw,h-bottom,span-fw,bottom,DT_RIGHT);
     }
     int proofHeight()const{return std::clamp(height/7,72,126);}
@@ -296,10 +297,17 @@ struct App {
         createList(recent,false,{{L"Bộ cài",300},{L"Bắt đầu · giờ máy",192},{L"Trạng thái",136},{L"Dung lượng",123}});
         make(detail,L"EDIT",L"",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_TABSTOP);
         dir=savedFolder(fallback);privateFolder(dir,false);
-        ready=true;DragAcceptFiles(window,TRUE);reload();refresh();
+        ready=true;DragAcceptFiles(window,TRUE);updateMenuState();reload();refresh();
+    }
+    void updateMenuState(){
+        try{missingMenu=orphanMenu(priorMenu());}catch(...){missingMenu=false;}
+        SetWindowTextW(c[addVerb],missingMenu?L"Sửa menu":L"Thêm menu");
     }
     void reload(){
         sessions=recentIndex(dir,interrupted,limited);
+        displayRecent();
+    }
+    void displayRecent(){
         HWND h=c[recent];ListView_DeleteAllItems(h);
         int i=0;
         for(auto &rec:sessions){
@@ -443,7 +451,7 @@ struct App {
             case maintain:
                 if(upgrade(window,dir,false)){
                     if(!report.path.empty()&&!fs::exists(report.path)){report={};filter();}
-                    reload();refresh();
+                    updateMenuState();reload();refresh();
                 }
                 break;
             case pick:select(dialog(window,false));break;
@@ -472,7 +480,9 @@ struct App {
                 chooseFolder(next);dir=next;fallback=false;reload();refresh();break;
             }
             case addVerb:case removeVerb:
-                menu(id==addVerb);
+                if(id==addVerb&&migration::contains(fs::temp_directory_path(),fs::path(exe()))&&
+                    !confirm(window,L"Chương trình đang nằm trong thư mục tạm. Lệnh chuột phải có thể hỏng khi đóng trình giải nén. Nên giải nén vào thư mục cố định hoặc dùng bộ cài. Vẫn đăng ký từ đây?"))break;
+                menu(id==addVerb);updateMenuState();InvalidateRect(window,nullptr,FALSE);
                 tell(window,id==addVerb?L"Đã đăng ký cho tài khoản này. Nhấp chuột phải rồi chọn Hiển thị thêm tùy chọn.":L"Đã gỡ lệnh của InstallTracker.");break;
             case history:{
                 W p=dialog(window,false,dir,true);
@@ -646,7 +656,7 @@ inline int ui(int argc,wchar_t**argv){
     if(!h)return 6;
     ShowWindow(h,SW_SHOW);UpdateWindow(h);
     if(argc==2)app.select(argv[1]);
-    else try{if(upgrade(h,app.dir,true)){app.reload();app.refresh();}}
+    else try{if(upgrade(h,app.dir,true)){app.updateMenuState();app.reload();app.refresh();}}
     catch(...){tell(h,L"Không thể kiểm tra bản cũ. Chọn Công cụ → Quản lý bản cũ để kiểm tra thủ công.");}
     MSG msg{};
     while(GetMessageW(&msg,nullptr,0,0)>0){

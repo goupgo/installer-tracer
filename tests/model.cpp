@@ -69,8 +69,26 @@ static void testCorrelation(){
     assert(result(0xc0000101u).find(L"chưa trống")!=W::npos);
     std::cout<<"Split correlation counters and late rename object reuse passed\n";
 }
+static void testFileLabels(){
+    std::vector<Row> rows;Router r(3,24,[&](Row v){rows.push_back(v);});
+    r.accept({Start,3,0,0,10,24});
+    r.accept({Start,4,3,0,11,25});
+    r.accept({FileLabel,3,0,0,12,0,0,0,0,L"one",L"",51});
+    r.accept({Write,4,0,0,13,0,41,62,1,L"",L"",51});
+    r.accept({Write,3,0,0,11,0,41,62,1,L"",L"",51});
+    assert(r.noFile==2&&!r.recoveredByKey);
+    r.accept({Write,3,0,0,14,0,41,62,1,L"",L"",51});
+    r.accept({End,0,0,0,15,0,0,62});
+    assert(r.recoveredByKey==1&&rows.back().name==L"one"&&rows.back().confidence==linked);
+    r.accept({ForgetLabel,22,0,0,16,0,0,0,0,L"",L"",51});
+    r.accept({Write,3,0,0,17,0,41,62,1,L"",L"",51});
+    r.accept({FileLabel,22,0,0,18,0,0,0,0,L"foreign",L"",51});
+    r.accept({Write,3,0,0,19,0,41,62,1,L"",L"",51});
+    assert(r.recoveredByKey==1&&r.noFile==4&&r.missingWrites==4&&r.labels.empty());
+    std::cout<<"File-key evidence isolated by process lifetime, name lifetime and confidence passed\n";
+}
 int main(){
-    testQueues();testCorrelation();
+    testQueues();testCorrelation();testFileLabels();
     std::vector<Row> rows;
     Router r(7,71,[&](Row v){rows.push_back(v);});
     std::vector<Event> events={

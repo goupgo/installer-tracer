@@ -27,12 +27,14 @@ inline bool browser(const W& path){
     return n==L"chrome.exe"||n==L"msedge.exe"||n==L"firefox.exe"||n==L"brave.exe"||n==L"opera.exe";
 }
 constexpr D unknown=0xffffffffu;
-enum Kind { Start=1, Exit, Open, NewFile, Close, Write, Remove, Rename, End, SetValue, DelValue, AddKey, DelKey, Send, Receive, Connect, RegOpen, RegClose };
+enum Kind { Start=1, Exit, Open, NewFile, Close, Write, Remove, Rename, End, SetValue, DelValue, AddKey, DelKey, Send, Receive, Connect, RegOpen, RegClose, FileLabel, ForgetLabel };
 struct Event {
     Kind k=Start;
     D pid=0,parent=0,status=unknown;
     U at=0,born=0,object=0,irp=0,size=0;
     W name,detail;
+    U fileKey=0;
+    bool byKey=false;
 };
 // Include heap capacity in the queue budget, not just the length of the file name.
 inline U eventCost(const Event&e){return sizeof(e)+(e.name.capacity()+e.detail.capacity())*sizeof(wchar_t);}
@@ -145,6 +147,11 @@ struct Router {
     using ObjectId=std::tuple<D,U,U>; // Process id, creation time, object address
     using Paths=std::map<ObjectId,std::pair<W,U>>;
     Paths names,keyNames;
+    // The kernel file key (not a persistent file ID) can be recycled. Keep
+    // names only from the tracked actor. Invalidation may come from any actor.
+    struct Label {D pid;U born,at;W name;};
+    std::map<U,Label> labels;
+    U recoveredByKey=0,unnamed=0,missingWrites=0,missingRename=0,missingRemove=0;
     std::map<U,std::pair<Event,Actor>> requests;
     std::set<W> confirmed;
     U dropped=0,unmatched=0,cut=0;
@@ -157,7 +164,7 @@ struct Router {
     static constexpr size_t cap=16384;
     Router(D pid,U time,std::function<void(Row)> fn):root(pid),birth(time),emit(std::move(fn)){}
     void finish(Event e,const Actor&a,D status,U extra){
-        if(e.name.empty()){missing(noFile);return;}
+        if(e.name.empty()){++unnamed;missing(noFile);return;}
         W op;
         if(e.k==Open||e.k==NewFile){
             // FILE_CREATED = 2. Opening an existing file is not a mutation.
@@ -183,8 +190,8 @@ struct Router {
             }
         }else return;
         if(status==unknown)missing(noResult);
-        emit({file,op,e.name,e.detail,result(status),status==unknown?unclear:direct,
-            e.k==NewFile?L"Sự kiện tạo tệp mới":status==unknown?L"Thiếu kết quả thao tác":L"Ghép yêu cầu và kết quả theo mã thao tác",
+        emit({file,op,e.name,e.detail,result(status),status==unknown?unclear:e.byKey?linked:direct,
+            e.k==NewFile?L"Sự kiện tạo tệp mới":status==unknown?L"Thiếu kết quả thao tác":e.byKey?L"Tên được ghép theo mã tệp trong cùng vòng đời tiến trình. Chưa xác minh riêng đường dẫn.":L"Ghép yêu cầu và kết quả theo mã thao tác",
             a.id(),e.at,e.k==Write?e.size:0});
     }
     void forget(const Actor &a){
@@ -203,6 +210,14 @@ struct Router {
     }
     void accept(Event e){
         auto it=live.find(e.pid);
+        if(e.fileKey&&(e.k==FileLabel||e.k==ForgetLabel||e.k==Rename||e.k==Remove)){
+            auto old=labels.find(e.fileKey);
+            if(old!=labels.end()){
+                if(old->second.at>e.at&&e.k==FileLabel)return;
+                labels.erase(old);
+            }
+        }
+        if(e.k==ForgetLabel)return;
         if(e.k==Start){
             if(it!=live.end()){
                 if(it->second.at>=e.at || it->second.born==e.born)return;
@@ -237,6 +252,13 @@ struct Router {
             return;
         }
         if(a.muted)return;
+        if(e.k==FileLabel){
+            if(e.fileKey&&!e.name.empty()){
+                if(labels.size()>=cap)drop(fullNames);
+                else labels.emplace(e.fileKey,Label{a.pid,a.born,e.at,std::move(e.name)});
+            }
+            return;
+        }
         if(e.k==RegClose||e.k==Close){
             auto &paths=e.k==RegClose?keyNames:names;
             auto old=paths.find({a.pid,a.born,e.object});
@@ -279,7 +301,20 @@ struct Router {
                 if(n!=names.end() && n->second.second<=e.at){
                     if(e.k==Rename && !e.name.empty())e.detail=e.name;
                     e.name=n->second.first;
-                }else if(e.name.empty()){missing(noFile);return;}
+                }
+                if(e.name.empty()&&e.k==Write&&e.fileKey){
+                    auto label=labels.find(e.fileKey);
+                    if(label!=labels.end()&&label->second.pid==a.pid&&label->second.born==a.born&&label->second.at<=e.at){
+                        e.name=label->second.name;e.byKey=true;++recoveredByKey;
+                    }
+                }
+                if(e.name.empty()){
+                    if(e.k==Write)++missingWrites;
+                    else if(e.k==Rename)++missingRename;
+                    else if(e.k==Remove)++missingRemove;
+                    else ++unnamed;
+                    missing(noFile);return;
+                }
             }
             if(e.irp==0){finish(e,a,unknown,0);return;}
             auto old=requests.find(e.irp);
