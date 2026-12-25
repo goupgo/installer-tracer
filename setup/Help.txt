@@ -1,0 +1,31 @@
+InstallTracker 0.3  /  Windows x64  /  Bản thử nghiệm
+
+Ghi lại việc cài đặt thật trên Windows. Dùng máy ảo có thể khôi phục để thử.
+Chạy InstallTracker từ menu Bắt đầu bằng quyền người dùng thông thường.
+Chỉ bộ ghi xin quyền quản trị khi bạn bấm Theo dõi và cài đặt.
+
+1. Chọn hoặc thả một bộ cài EXE hoặc MSI. Kiểm tra tên tệp, đường dẫn và chữ ký.
+2. Chọn Theo dõi và cài đặt để chạy sau khi các nguồn ghi đã sẵn sàng.
+3. Dừng và lưu khi đã hoàn tất. Bộ cài và ứng dụng vẫn tiếp tục hoạt động.
+4. Đọc phần Phiên, Cấu hình và Lịch sử. Ghi một phần nghĩa là có dữ liệu chưa xác minh.
+   Windows có thể từ chối thao tác ghi sổ đăng ký trước khi phát sự kiện.
+   Cần thận trọng cả khi các bộ đếm báo 0. Công cụ không chứng minh quyền sở hữu tệp.
+5. Quét lại đối chiếu các đối tượng đã biết, giữ nguyên phiên gốc.
+   Bản xuất cục bộ có đường dẫn thật. Chỉ chia sẻ sau khi kiểm tra kỹ.
+
+Công cụ và thiết lập
+- Lịch sử mặc định nằm ở %LOCALAPPDATA%\InstallTracker. Đổi thư mục được ghi nhớ.
+- Để nâng cấp từ bản ZIP, đóng bản cũ, mở bản mới, xem mục Quản lý bản cũ.
+  Chỉ đánh dấu những tệp muốn xóa, kiểm tra danh sách và giữ tùy chọn sao lưu.
+  Đừng xóa tệp .itdb nếu muốn giữ lịch sử. Bản sao nằm ở Backup-… trong thư mục mặc định.
+- Chuyển Discord là thử nghiệm cho ứng dụng đã cài. Hãy dùng máy ảo.
+  Thoát hẳn Discord và bộ cập nhật. Chọn ổ NTFS nội bộ riêng tư, luôn trực tuyến.
+  Mỗi lần chỉ xử lý một thư mục, bản gốc vẫn được giữ lại và chiếm dung lượng.
+  Chọn lại cùng mục để chép dữ liệu hiện thời trở về. Điểm nối có thể bị thay đổi sau cập nhật.
+- Trước khi gỡ, dùng Gỡ menu trong từng tài khoản đã bật lệnh chuột phải.
+  Gỡ bản cài qua Cài đặt Windows. Bản ZIP chỉ cần đóng và xóa thư mục riêng.
+  Lịch sử, tùy chọn, bản sao lưu, tệp xuất và dữ liệu Discord được giữ nguyên.
+  Chọn Mặc định trước khi gỡ nếu muốn xóa lựa chọn vị trí lưu.
+
+Không có dịch vụ chạy ngầm, trình điều khiển riêng hoặc tự cập nhật qua mạng.
+Mã nguồn và giấy phép Apache-2.0 tại https://github.com/goupgo/installer-tracer

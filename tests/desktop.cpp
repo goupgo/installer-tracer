@@ -9,6 +9,22 @@ static void testMenu(){
     requireTest(!RegOverridePredefKey(HKEY_CURRENT_USER,hive),"override");
     W path=L"Software\\Classes\\exefile\\shell";
     putString(HKEY_CURRENT_USER,path,L"",L"open");
+    auto temp=fs::temp_directory_path()/guid();
+    privateFolder(temp,true);auto store=temp/L"InstallTracker";chooseFolder(store);
+    bool fallback=false;
+    requireTest(savedFolder(fallback)==store&&!fallback,"saved location");
+    auto dbPath=store/(guid()+L".itdb");
+    {
+        Database db(dbPath,true);
+        Row start{L"Phiên",L"Tệp đã chọn",L"Sample.exe",L"",L"",unclear,L"Test · InstallTracker 0.3 · 2026-02-10 08:23:11 UTC"};
+        db.save({start},0,true,true,L"Người dùng dừng");
+    }
+    W interrupted;bool limited=false;
+    auto rec=recentIndex(store,interrupted,limited);
+    requireTest(rec.size()==1&&rec.front().app==L"Sample.exe"&&rec.front().state==L"Ghi một phần"&&rec.front().time!=L"—","recent index");
+    fs::remove_all(temp);
+    requireTest(savedFolder(fallback)==home()&&fallback,"offline folder");
+    std::cout<<"Visible saved history and missing-folder fallback passed"<<std::endl;
     menu(true);menu(true);
     requireTest(Key(HKEY_CURRENT_USER,path+L"\\InstallTracker.Watch\\command").stringValue(L"")==q(exe())+L" \"%1\"","verb");
     menu(false);
@@ -24,6 +40,27 @@ static void testUI(){
     app.init();app.report.rows.push_back({file,L"Tạo",L"example.exe",L"",ok,direct});app.refresh();
     requireTest(app.display.size()==1&&ListView_GetItemCount(app.c[table])==1,"list");
     SetWindowTextW(app.c[query],L"no match");app.filter();requireTest(app.display.empty(),"filter");
+    for(int dpi:{96,120,144}){
+        app.changeFonts(dpi);
+        RECT outer{0,0,app.px(790),app.px(460)};
+        AdjustWindowRectEx(&outer,WS_OVERLAPPEDWINDOW,FALSE,0);
+        SetWindowPos(app.window,nullptr,0,0,outer.right-outer.left,outer.bottom-outer.top,SWP_NOZORDER|SWP_NOMOVE);
+        for(auto page:{navHome,navLog,navReport,navTools}){
+            app.navigate(page);
+            RECT bounds{};GetClientRect(app.window,&bounds);
+            std::vector<RECT> controls;
+            for(HWND h:app.c)if(h&&(GetWindowLongPtrW(h,GWL_STYLE)&WS_VISIBLE)){
+                RECT r{};GetWindowRect(h,&r);MapWindowPoints(nullptr,app.window,(POINT*)&r,2);
+                requireTest(r.left>=0&&r.right<=bounds.right&&r.top>=0&&r.bottom<=bounds.bottom&&
+                    r.right>r.left&&r.bottom>r.top,"control bounds");
+                RECT intersection{};
+                for(auto prior:controls)requireTest(!IntersectRect(&intersection,&r,&prior),"control overlap");
+                controls.push_back(r);
+            }
+            requireTest(controls.size()>=5,"navigation or page actions missing");
+        }
+    }
+    std::cout<<"Responsive pages at 100/125/150 percent logical sizes passed"<<std::endl;
     DestroyWindow(app.window);std::cout<<"T15 native controls and filtering passed\n";
 }
 int wmain(int argc,wchar_t**argv){

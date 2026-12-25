@@ -1,4 +1,5 @@
 #include "engine.hpp"
+#include "privilege.hpp"
 #include <commctrl.h>
 #include <shobjidl.h>
 #include <uxtheme.h>
@@ -11,7 +12,7 @@
 namespace it {
 constexpr wchar_t cls[]=L"InstallTracker.Main.01";
 constexpr UINT doneMsg=WM_APP+12;
-enum ID{pick=101,track,normal,cancel,folder,addVerb,removeVerb,history,exportFile,rescan,erase,stopNow,more,hold,extend,query,table,detail,header,sub,status,location,scope,prior,maintain};
+enum ID{pick=101,track,normal,cancel,folder,addVerb,removeVerb,history,exportFile,rescan,erase,stopNow,more,hold,extend,query,table,detail,header,sub,status,location,scope,prior,maintain,navHome,navLog,navReport,navTools,recent,openRecent,resetFolder,relocateTool};
 inline W getText(HWND h){
     W s(GetWindowTextLengthW(h)+1,0);s.resize(GetWindowTextW(h,s.data(),int(s.size())));return s;
 }
@@ -41,77 +42,298 @@ inline W dialog(HWND owner,bool dir,const fs::path&base={},bool logs=false,bool 
 }
 }
 #include "upgrade_ui.hpp"
+#include "relocate.hpp"
+#include "desktop_history.hpp"
+#include "desktop_paint.hpp"
 namespace it {
 struct App {
     HWND window=nullptr;
     HWND c[160]{};
-    HFONT font=nullptr,bold=nullptr,title=nullptr;
-    HBRUSH background=CreateSolidBrush(RGB(244,248,249));
-    int dpi=96;
+    HFONT font=nullptr,bold=nullptr,title=nullptr,captionFont=nullptr,headline=nullptr;
+    HBRUSH background=nullptr;
+    HIMAGELIST rowHeight=nullptr;
+    Colors color;
+    int dpi=96,width=1100,height=690,margin=28,top=130,bar=64,bottom=40,hero=190,rowStep=84;
+    ID page=navHome;
     fs::path dir;
     std::unique_ptr<Selection> target;
     Report report;
     std::vector<size_t> display;
+    std::vector<Recent> sessions;
     Control ctl;
     std::thread worker;
-    bool recording=false;
+    bool recording=false,fallback=false,limited=false,ready=false;
     W error,interrupted;
     int px(int x)const{return MulDiv(x,dpi,96);}
     HFONT type(int height,int weight){
         return CreateFontW(-px(height),0,0,0,weight,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
     }
-    HWND make(ID id,PCWSTR kind,PCWSTR label,DWORD style=0,HFONT custom=nullptr){
-        HWND h=CreateWindowExW(0,kind,label,WS_CHILD|WS_VISIBLE|style,0,0,1,1,window,
+    void changeFonts(int next){
+        int previousDpi=dpi;dpi=next;
+        auto old={font,bold,title,captionFont,headline};
+        font=type(14,400);bold=type(15,600);title=type(25,600);captionFont=type(13,400);headline=type(19,600);
+        for(auto control:c)if(control)SendMessageW(control,WM_SETFONT,(WPARAM)font,TRUE);
+        for(auto f:old)if(f)DeleteObject(f);
+        auto prev=rowHeight;
+        rowHeight=ImageList_Create(1,px(32),ILC_COLOR32,1,0);
+        for(int id:{table,recent})if(c[id])ListView_SetImageList(c[id],rowHeight,LVSIL_SMALL);
+        if(prev)ImageList_Destroy(prev);
+        if(c[table]&&previousDpi!=dpi){
+            for(int i=0;i<8;i++){
+                int oldWidth=ListView_GetColumnWidth(c[table],i);
+                ListView_SetColumnWidth(c[table],i,MulDiv(oldWidth,dpi,previousDpi));
+            }
+        }
+    }
+    HWND make(ID id,PCWSTR kind,PCWSTR label,DWORD style=0){
+        HWND h=CreateWindowExW(0,kind,label,WS_CHILD|style,0,0,1,1,window,
             (HMENU)INT_PTR(id),GetModuleHandleW(nullptr),nullptr);
         if(!h)throw std::runtime_error("control");
-        c[id]=h;SendMessageW(h,WM_SETFONT,(WPARAM)(custom?custom:font),TRUE);return h;
+        c[id]=h;SendMessageW(h,WM_SETFONT,(WPARAM)font,TRUE);return h;
     }
-    void place(ID id,int x,int y,int w,int h){MoveWindow(c[id],px(x),px(y),px(w),px(h),TRUE);}
+    void button(DRAWITEMSTRUCT&b){
+        int i=int(b.CtlID);bool nav=i>=navHome&&i<=navTools;
+        bool active=i==page,pressed=b.itemState&ODS_SELECTED,off=b.itemState&ODS_DISABLED;
+        POINT point{};GetCursorPos(&point);ScreenToClient(b.hwndItem,&point);
+        bool hover=PtInRect(&b.rcItem,point)&&!off;
+        bool primary=i==track||i==stopNow||i==openRecent||(i==pick&&!(GetWindowLongPtrW(c[track],GWL_STYLE)&WS_VISIBLE));
+        auto&k=color;Drawing g{b.hDC,dpi};
+        auto bg=nav?k.navy:(i==pick&&primary?k.paper:
+             i==folder||i==resetFolder||i==maintain||i==addVerb||i==removeVerb||i==relocateTool||
+             i==track||i==normal||i==cancel||i==more||i==hold||i==extend?k.paper:k.canvas);
+        g.fill(b.rcItem,bg);
+        COLORREF surface=nav?(active||hover?k.tab:k.navy):off?k.canvas:pressed?k.ink:primary?k.teal:hover?k.mint:k.paper;
+        COLORREF fg=off?(nav?k.mutedNav:k.disabled):nav?(active?k.onDark:k.mutedNav):primary||pressed?k.paper:i==erase?k.rust:hover?k.teal:k.ink;
+        g.round(b.rcItem,surface,nav||primary?surface:hover?k.teal:k.line,7);
+        RECT r=b.rcItem;
+        if(nav&&active){r.left+=px(16);r.right-=px(16);r.top=r.bottom-px(3);g.fill(r,k.highlight);}
+        r=b.rcItem;
+        auto old=SelectObject(b.hDC,primary?bold:font);SetTextColor(b.hDC,fg);SetBkMode(b.hDC,TRANSPARENT);
+        auto label=getText(b.hwndItem);
+        DrawTextW(b.hDC,label.c_str(),-1,&r,DT_VCENTER|DT_CENTER|DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
+        SelectObject(b.hDC,old);
+        if(b.itemState&ODS_FOCUS){InflateRect(&r,-px(4),-px(4));DrawFocusRect(b.hDC,&r);}
+    }
+    void render(HDC dc){
+        auto&k=color;Drawing g{dc,dpi};auto w=width,h=height,m=margin;
+        int span=w-2*m;
+        g.box(0,0,w+1,h+1,k.canvas);
+        g.box(0,0,w+1,bar,k.navy);
+        auto icon=(HICON)LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(101),IMAGE_ICON,px(34),px(34),LR_SHARED);
+        if(icon)DrawIconEx(dc,px(m),px((bar-34)/2),icon,px(34),px(34),0,nullptr,DI_NORMAL);
+        g.text(L"InstallTracker",headline,k.onDark,m+43,0,148,bar);
+        if(w>=900)g.text(L"Bản thử nghiệm 0.3",captionFont,k.mutedNav,w-m-165,0,165,bar,DT_RIGHT);
+        bool busy=ctl.busy,selected=!busy&&!!target,view=page==navReport&&!busy&&!report.rows.empty();
+        W name=busy?(recording?L"Theo dõi trực tiếp":L"Đang xử lý"):
+            page==navTools?L"Công cụ và thiết lập":page==navLog?L"Lịch sử theo dõi":
+            view?L"Báo cáo phiên":selected?L"Kiểm tra bộ cài":L"Theo dõi cài đặt";
+        if(view&&!report.rows.front().name.empty()&&report.rows.front().group==L"Phiên")
+            name=leaf(report.rows.front().name);
+        g.text(name,title,k.ink,m,bar,(view?span-355:span-315),top-bar);
+        if(busy){
+            g.panel(m,top,span,h-top-bottom-4,k.paper,k.line);
+            g.text(recording?L"Trạng thái bộ ghi":L"Trạng thái",headline,k.teal,m+22,top+14,span-44,32);
+            g.text(recording?L"Dừng ghi vẫn để bộ cài tiếp tục chạy. Bạn có thể thu nhỏ cửa sổ này.":L"Vui lòng đợi trong khi ứng dụng xử lý dữ liệu.",font,k.subtle,m+22,h-bottom-51,span-44,32);
+        }else if(page==navTools){
+            W menuText=L"Thêm lệnh “Cài đặt và theo dõi” cho EXE và MSI.";
+            const W labels[]={L"Thư mục lịch sử",L"Menu chuột phải",L"Nâng cấp InstallTracker",L"Vị trí Discord · Thử nghiệm"};
+            const W notes[]={dir.wstring(),menuText,L"Chọn tệp cũ để dọn hoặc giữ lại lịch sử.",L"Chuyển chương trình hoặc dữ liệu sang ổ khác."};
+            for(int i=0;i<4;i++){
+                int y=top+i*rowStep,mid=y+(rowStep-8)/2;
+                g.panel(m,y,span,rowStep-8,k.paper,k.line);
+                g.text(labels[i],bold,k.ink,m+18,mid-22,span-309,21);
+                g.text(notes[i],font,k.subtle,m+18,mid+1,span-309,21);
+            }
+        }else if(view){
+            g.panel(m,top,span,76,k.paper,k.line);
+            int split=m+std::clamp(span/5,135,205);
+            g.text(L"Chất lượng ghi",captionFont,k.subtle,m+16,top+10,split-m-20,22);
+            g.text(report.partial?L"Ghi một phần":L"Đã lưu",bold,report.partial?k.rust:k.teal,m+16,top+32,split-m-20,28);
+            g.box(split,top+12,1,52,k.line);
+            g.panel(m,top+87,154,34,k.paper,k.line,6);
+            g.panel(m+166,top+87,span-166,34,k.paper,k.line,6);
+            g.panel(m,h-bottom-proofHeight(),span,proofHeight()-4,k.paper,k.line,8);
+        }else{
+            int t=top;
+            if(page==navHome){
+                g.panel(m,t,span,hero,k.paper,k.line);
+                if(!selected){
+                    int center=t+hero/2;
+                    g.panel(m+24,center-32,64,64,k.mint,k.mint,17);
+                    g.upload(m+41,center-15,k.teal);
+                    g.text(L"Thả bộ cài vào đây",headline,k.ink,m+110,center-42,span-315,32);
+                    g.text(L"Chọn một tệp EXE hoặc MSI để xem thông tin trước khi chạy.",font,k.subtle,m+110,center-7,span-314,22);
+                    g.text(L"Việc chọn tệp chưa bắt đầu cài đặt.",captionFont,k.teal,m+110,center+19,span-314,22);
+                }else{
+                    g.text(leaf(target->path),headline,k.ink,m+18,t+9,span-36,31);
+                    g.text(L"Cài đặt thật trên máy. Bộ ghi xin quyền quản trị riêng.",captionFont,k.subtle,m+20,t+hero-50,span-468,30);
+                }
+                t+=hero+8;
+                g.text(L"Phiên gần đây",headline,k.ink,m,t,span-196,43);
+                t+=43;
+            }
+            int available=h-bottom-t-3;
+            g.panel(m,t,span,available,k.paper,k.line);
+            if(sessions.empty()){
+                int center=t+available/2;
+                g.text(limited?L"Chưa đọc được lịch sử":L"Chưa có phiên trong thư mục này",bold,k.ink,m+12,center-(available>72?26:11),span-24,22,DT_CENTER);
+                if(available>72)g.text(L"Mở tệp .itdb đã lưu hoặc bắt đầu theo dõi một bộ cài.",font,k.subtle,m+14,center+2,span-28,22,DT_CENTER);
+            }
+        }
+        W foot;
+        if(fallback)foot=L"Không truy cập được nơi lưu cũ. Đang dùng thư mục mặc định.";
+        else if(view)foot=num(display.size())+L" / "+num(report.rows.size())+L" dòng";
+        else if(!interrupted.empty())foot=L"Có phiên gián đoạn";
+        else if(limited)foot=L"Chỉ hiện một phần lịch sử";
+        else foot=L"Lưu trên máy";
+        int fw=fallback?450:limited?188:170;
+        g.text(foot,captionFont,fallback||limited||!interrupted.empty()?k.rust:k.teal,m,h-bottom,fw,bottom);
+        g.text(dir.wstring(),captionFont,k.subtle,m+fw,h-bottom,span-fw,bottom,DT_RIGHT);
+    }
+    int proofHeight()const{return std::clamp(height/7,72,126);}
     void layout(){
-        RECT r{};GetClientRect(window,&r);int w=MulDiv(r.right,96,dpi),h=MulDiv(r.bottom,96,dpi);
-        place(header,24,14,265,38);place(sub,295,23,w-510,24);place(maintain,w-202,12,178,35);
-        place(pick,24,64,116,36);place(track,146,64,201,36);place(normal,353,64,171,36);place(cancel,530,64,84,36);
-        place(history,625,64,112,36);place(folder,743,64,130,36);
-        place(addVerb,879,64,118,36);place(removeVerb,1003,64,108,36);
-        place(stopNow,24,64,190,36);place(more,222,64,180,36);place(hold,410,64,200,36);place(extend,618,64,210,36);
-        place(status,26,114,w-52,102);place(location,26,220,w-260,24);place(prior,w-224,214,200,32);
-        place(scope,24,255,174,230);place(query,207,256,w-675,29);
-        place(rescan,w-456,252,113,36);place(exportFile,w-336,252,165,36);place(erase,w-164,252,140,36);
-        place(table,24,300,w-48,h-436);place(detail,24,h-124,w-48,106);
+        if(!ready)return;
+        RECT r{};GetClientRect(window,&r);
+        width=MulDiv(r.right,96,dpi);height=MulDiv(r.bottom,96,dpi);
+        int w=width,h=height;
+        bool compact=h<570;
+        margin=w<920?16:28;bar=compact?50:62;top=bar+(compact?54:72);bottom=compact?29:38;
+        auto m=margin,t=top,span=w-m*2;
+        bool busy=ctl.busy,selected=!busy&&!!target;
+        hero=selected?(compact?184:202):std::clamp(h/4,114,188);
+        rowStep=std::clamp((h-t-bottom)/4,60,99);
+        std::array<bool,160> visible{};
+        auto place=[&](ID id,int x,int y,int cx,int cy){
+            visible[id]=true;
+            SetWindowPos(c[id],nullptr,px(x),px(y),px(std::max(1,cx)),px(std::max(1,cy)),SWP_NOACTIVATE|SWP_NOZORDER|SWP_SHOWWINDOW);
+        };
+        int navW=w<870?95:117;
+        for(int id=navHome;id<=navTools;id++)place(ID(id),m+193+(id-navHome)*navW,(bar-36)/2,navW-5,36);
+        int actions=bar+(top-bar-34)/2;
+        if(busy){
+            if(!recording)place(status,m+22,t+50,span-44,h-bottom-t-110);
+            if(recording){
+                place(stopNow,w-m-156,actions,156,34);
+                int base=h-bottom-104;
+                place(more,m+21,base,148,37);place(hold,m+180,base,161,37);place(extend,m+352,base,196,37);
+                place(status,m+22,t+50,span-44,base-t-59);
+            }
+            else place(cancel,w-m-107,actions,107,34);
+        }else if(page==navTools){
+            int right=w-m-18;
+            for(int i=0;i<4;i++){
+                int y=t+i*rowStep+(rowStep-8-34)/2;
+                if(i==0){place(resetFolder,right-254,y,114,34);place(folder,right-132,y,132,34);}
+                if(i==1){place(removeVerb,right-254,y,114,34);place(addVerb,right-132,y,132,34);}
+                if(i==2)place(maintain,right-168,y,168,34);
+                if(i==3)place(relocateTool,right-168,y,168,34);
+            }
+        }else if(page==navReport){
+            place(rescan,w-m-339,actions,96,34);place(exportFile,w-m-234,actions,129,34);place(erase,w-m-96,actions,96,34);
+            int split=m+std::clamp(span/5,135,205);
+            place(status,split+15,t+8,w-m-split-25,60);
+            place(scope,m+2,t+91,150,254);place(query,m+177,t+93,span-192,24);
+            place(table,m,t+132,span,h-bottom-proofHeight()-t-142);
+            place(detail,m+14,h-bottom-proofHeight()+7,span-28,proofHeight()-18);
+        }else{
+            if(page==navHome){
+                place(prior,w-m-219,actions,219,34);
+                if(!selected)place(pick,w-m-185,t+hero/2-21,159,42);
+                else {
+                    place(pick,w-m-323,actions,96,34);
+                    place(status,m+18,t+43,span-36,hero-103);
+                    place(track,w-m-197,t+hero-53,175,36);place(normal,w-m-353,t+hero-53,146,36);place(cancel,w-m-441,t+hero-53,78,36);
+                }
+                t+=hero+8;
+                place(history,w-m-157,t+4,157,34);t+=43;
+            }else{
+                place(history,w-m-303,actions,157,34);place(openRecent,w-m-136,actions,136,34);
+            }
+            if(!sessions.empty()){
+                place(recent,m+9,t+6,span-18,h-bottom-t-15);
+                int cols[]={std::max(194,span-498),192,136,123};
+                for(int i=0;i<4;i++)ListView_SetColumnWidth(c[recent],i,px(cols[i]));
+            }
+        }
+        for(int id=pick;id<=relocateTool;id++)if(c[id]&&!visible[id])ShowWindow(c[id],SW_HIDE);
+        InvalidateRect(window,nullptr,FALSE);
+        for(int i=navHome;i<=navTools;i++)InvalidateRect(c[i],nullptr,TRUE);
     }
     void init(){
-        dpi=GetDpiForWindow(window);font=type(15,400);bold=type(15,600);title=type(27,650);
-        make(header,L"STATIC",L"InstallTracker",SS_NOPREFIX,title);
-        make(sub,L"STATIC",L"Theo dõi cài đặt trên Windows    /    Bản thử nghiệm 0.2",SS_NOPREFIX,bold);
-        make(location,L"STATIC",L"",SS_PATHELLIPSIS|SS_NOPREFIX);
-        make(status,L"EDIT",L"",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_TABSTOP);
-        make(detail,L"EDIT",L"",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_TABSTOP|WS_BORDER);
+        color.setup();background=CreateSolidBrush(color.paper);
+        changeFonts(int(GetDpiForWindow(window)));
         for(auto &[id,text]:std::vector<std::pair<ID,W>>{
-            {maintain,L"Nâng cấp 0.2…"},{prior,L"Tệp có sẵn cần so sánh…"},{pick,L"Chọn tệp…"},{track,L"Theo dõi và cài đặt"},{normal,L"Chạy bình thường"},{cancel,L"Hủy"},
-            {folder,L"Thư mục lưu…"},{addVerb,L"Thêm menu"},{removeVerb,L"Gỡ menu"},
-            {history,L"Lịch sử…"},{rescan,L"Quét lại"},{exportFile,L"Xuất báo cáo…"},{erase,L"Xóa phiên"},
-            {stopNow,L"Dừng và lưu"},{more,L"Ghi thêm 60 giây"},{hold,L"Đến khi tôi dừng"},{extend,L"Gia hạn lên 120 phút"}})
-            make(id,L"BUTTON",text.c_str(),WS_TABSTOP|(id==track?BS_DEFPUSHBUTTON:BS_PUSHBUTTON),id==track?bold:font);
+            {navHome,L"Theo dõi"},{navLog,L"Lịch sử"},{navReport,L"Báo cáo"},{navTools,L"Công cụ"},
+            {pick,L"Chọn bộ cài…"},{prior,L"Chọn tệp để so sánh…"},{track,L"Theo dõi và cài đặt"},{normal,L"Chạy bình thường"},{cancel,L"Hủy"},
+            {history,L"Mở lịch sử…"},{openRecent,L"Mở phiên"},
+            {rescan,L"Quét lại"},{exportFile,L"Xuất báo cáo…"},{erase,L"Xóa phiên"},
+            {stopNow,L"Dừng và lưu"},{more,L"Ghi thêm 60 giây"},{hold,L"Đến khi tôi dừng"},{extend,L"Gia hạn lên 120 phút"},
+            {folder,L"Đổi thư mục…"},{resetFolder,L"Mặc định"},{addVerb,L"Thêm menu"},{removeVerb,L"Gỡ menu"},
+            {maintain,L"Quản lý bản cũ…"},{relocateTool,L"Chuyển Discord…"}}){
+            auto button=make(id,L"BUTTON",text.c_str(),WS_TABSTOP|BS_OWNERDRAW);
+            SetWindowSubclass(button,hoverButton,1,0);
+        }
+        make(status,L"EDIT",L"",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_TABSTOP);
         make(scope,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP);
         for(auto label:{L"Tất cả",L"Phiên",L"Tiến trình",L"Tệp",L"Sổ đăng ký",L"Mạng",L"Gói MSI",L"Sản phẩm",L"Cấu hình",L"Đối chiếu"})
             SendMessageW(c[scope],CB_ADDSTRING,0,(LPARAM)label);
         SendMessageW(c[scope],CB_SETCURSEL,0,0);
-        make(query,L"EDIT",L"",WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL);
-        SendMessageW(c[query],EM_SETCUEBANNER,FALSE,(LPARAM)L"Tìm đường dẫn, tiến trình, ổ đĩa, kết quả…");
-        HWND list=make(table,WC_LISTVIEWW,L"",LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS|LVS_OWNERDATA|WS_TABSTOP|WS_BORDER);
-        SetWindowTheme(list,L"Explorer",nullptr);
-        ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
-        int col=0;
-        for(auto &[label,width]:std::vector<std::pair<W,int>>{{L"Nhóm",122},{L"Thao tác",134},{L"Đối tượng",346},{L"Kết quả",155},{L"Cuối phiên",140},{L"Bằng chứng",120},{L"Lần",68},{L"Byte",105}}){
-            LVCOLUMNW item{};item.mask=LVCF_TEXT|LVCF_WIDTH;item.pszText=label.data();item.cx=px(width);
-            ListView_InsertColumn(list,col++,&item);
+        make(query,L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL);
+        SendMessageW(c[query],EM_SETCUEBANNER,TRUE,(LPARAM)L"Tìm đường dẫn, tiến trình, kết quả hoặc bằng chứng   (Ctrl + F)");
+        auto createList=[&](ID id,bool virtualList,std::vector<std::pair<W,int>> cols){
+            auto list=make(id,WC_LISTVIEWW,L"",LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS|LVS_SHAREIMAGELISTS|WS_TABSTOP|(virtualList?LVS_OWNERDATA:0));
+            SetWindowTheme(list,L"Explorer",nullptr);
+            ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
+            ListView_SetImageList(list,rowHeight,LVSIL_SMALL);
+            ListView_SetTextColor(list,color.ink);ListView_SetTextBkColor(list,color.paper);ListView_SetBkColor(list,color.paper);
+            int i=0;
+            for(auto &[label,width]:cols){
+                LVCOLUMNW item{};item.mask=LVCF_TEXT|LVCF_WIDTH;item.pszText=label.data();item.cx=px(width);
+                ListView_InsertColumn(list,i,&item);++i;
+            }
+        };
+        createList(table,true,{{L"Nhóm",110},{L"Thao tác",125},{L"Đối tượng",326},{L"Kết quả",158},{L"Cuối phiên",135},{L"Bằng chứng",120},{L"Lần",66},{L"Byte",100}});
+        createList(recent,false,{{L"Bộ cài",300},{L"Bắt đầu · giờ máy",192},{L"Trạng thái",136},{L"Dung lượng",123}});
+        make(detail,L"EDIT",L"",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_TABSTOP);
+        dir=savedFolder(fallback);privateFolder(dir,false);
+        ready=true;DragAcceptFiles(window,TRUE);reload();refresh();
+    }
+    void reload(){
+        sessions=recentIndex(dir,interrupted,limited);
+        HWND h=c[recent];ListView_DeleteAllItems(h);
+        int i=0;
+        for(auto &rec:sessions){
+            LVITEMW item{};item.mask=LVIF_TEXT;item.iItem=i;item.pszText=rec.app.data();
+            if(ListView_InsertItem(h,&item)!=i)throw std::runtime_error("index");
+            ListView_SetItemText(h,i,1,rec.time.data());ListView_SetItemText(h,i,2,rec.state.data());
+            ListView_SetItemText(h,i,3,rec.size.data());++i;
         }
-        dir=home();privateFolder(dir,false);interrupted=findInterrupted(dir);layout();refresh();
+        if(i)ListView_SetItemState(h,0,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
+        EnableWindow(c[openRecent],i>0);
+    }
+    void navigate(ID next){
+        if(ctl.busy||(next==navReport&&report.rows.empty()))return;
+        if(next==navLog)reload();
+        page=next;layout();
+        if(GetFocus()&&!IsWindowVisible(GetFocus()))SetFocus(c[next]);
+    }
+    void openSaved(const fs::path&p){
+        if(p.empty()||ctl.busy)return;
+        work([this,p]{ctl.say(L"Đang mở dữ liệu cục bộ…");Report next;next.read(p);target.reset();report=std::move(next);});
+    }
+    void drop(HDROP h){
+        struct DragGuard {HDROP drop;~DragGuard(){DragFinish(drop);}} guard{h};
+        if(ctl.busy||recording||!IsWindowEnabled(window))return;
+        if(DragQueryFileW(h,0xffffffff,nullptr,0)!=1){tell(window,L"Thả một bộ cài EXE hoặc MSI mỗi lần.");return;}
+        W path(32768,0);
+        auto n=DragQueryFileW(h,0,path.data(),UINT(path.size()));
+        if(!n||n>=path.size()-1)return;path.resize(n);
+        select(path);
     }
     void filter(){
         if(ctl.busy)return;
         W qtext=lower(getText(c[query])),category=getText(c[scope]);
-        display.clear();
+        display.clear();InvalidateRect(window,nullptr,FALSE);
         for(size_t i=0;i<report.rows.size();++i){
             auto &r=report.rows[i];
             if(category!=L"Tất cả"&&!category.empty()&&category!=r.group)continue;
@@ -125,6 +347,11 @@ struct App {
         SetWindowTextW(c[detail],(num(display.size())+L" dòng  ·  Chọn một dòng để xem bằng chứng. Thông tin quyền sở hữu có thể chưa đầy đủ.").c_str());
     }
     void notify(NMHDR*hdr){
+        if(hdr->idFrom==recent&&!ctl.busy){
+            if(hdr->code==LVN_ITEMCHANGED)EnableWindow(c[openRecent],ListView_GetNextItem(c[recent],-1,LVNI_SELECTED)>=0);
+            if((hdr->code==NM_DBLCLK&&reinterpret_cast<NMITEMACTIVATE*>(hdr)->iItem>=0)||hdr->code==NM_RETURN)PostMessageW(window,WM_COMMAND,openRecent,0);
+            return;
+        }
         if(hdr->idFrom!=table||ctl.busy)return;
         if(hdr->code==LVN_GETDISPINFOW){
             auto &i=((NMLVDISPINFOW*)hdr)->item;
@@ -146,24 +373,22 @@ struct App {
     }
     void refresh(){
         bool busy=ctl.busy;
-        for(int i=pick;i<=history;i++){
-            ShowWindow(c[i],recording?SW_HIDE:SW_SHOW);
-            EnableWindow(c[i],!busy);
-        }
-        for(int i=stopNow;i<=extend;i++)ShowWindow(c[i],recording?SW_SHOW:SW_HIDE);
-        for(int i=exportFile;i<=erase;i++)EnableWindow(c[i],!busy&&!report.rows.empty());
-        EnableWindow(c[maintain],!busy);EnableWindow(c[prior],!busy);EnableWindow(c[track],!busy&&!!target);EnableWindow(c[normal],!busy&&!!target);
-        EnableWindow(c[cancel],!recording&&(busy||!!target));
+        for(int i=navHome;i<=navTools;i++)EnableWindow(c[i],!busy&&(i!=navReport||!report.rows.empty()));
+        EnableWindow(c[track],!busy&&!!target);EnableWindow(c[normal],!busy&&!!target);
         EnableWindow(c[extend],ctl.minutes<120);EnableWindow(c[stopNow],!ctl.stop);
-        SetWindowTextW(c[location],(L"Lịch sử  ·  "+dir.wstring()+(ctl.compareFile.empty()?W(L"      |      Chỉ lưu cục bộ"):L"     |     So sánh "+ctl.compareFile)).c_str());
-        if(busy){SetWindowTextW(c[status],ctl.read().c_str());return;}
-        W text=L"Chọn một tệp EXE hoặc MSI để xem thông tin trước khi chạy.\r\nChỉ bộ ghi yêu cầu quyền quản trị. Bộ cài tự yêu cầu quyền theo quy tắc Windows.\r\nĐây là cài đặt thật. Hãy dùng máy ảo để thử phần mềm chưa tin cậy.";
-        if(target)text=target->path+L"\r\n"+(target->msi?L"MSI":L"EXE")+L"   ·   "+num(target->size)+L" byte   ·   "+target->publisher+L"   ·   "+target->sign+
-            L"\r\nSHA-256   "+target->hash+L"\r\nGhi tiêu chuẩn, tối đa 60 phút hoặc 512 MiB. Bộ ghi xin quyền riêng. Chữ ký hợp lệ không bảo đảm an toàn.";
-        else if(!report.rows.empty())text=report.overview();
-        if(!target&&report.rows.empty()&&!interrupted.empty())
-            text+=L"\r\nCó phiên dang dở. Chọn Lịch sử để xem phần đã lưu  ·  "+interrupted;
-        SetWindowTextW(c[status],text.c_str());filter();
+        EnableWindow(c[cancel],!recording);
+        if(busy){SetWindowTextW(c[status],ctl.read().c_str());layout();return;}
+        SetWindowTextW(c[pick],target?L"Đổi tệp…":L"Chọn bộ cài…");
+        SetWindowTextW(c[prior],ctl.compareFile.empty()?L"Chọn tệp để so sánh…":(L"So sánh · "+leaf(ctl.compareFile)).c_str());
+        W text;
+        if(target){
+            text=target->path+L"\r\n"+(target->msi?L"MSI":L"EXE")+L"   ·   "+readableBytes(target->size)+
+                L"   ·   "+target->publisher+L"   ·   "+target->sign+L"\r\nSHA-256   "+target->hash+
+                L"\r\nGhi tiêu chuẩn · 60 phút hoặc 512 MiB. Chữ ký hợp lệ không bảo đảm an toàn.";
+            if(!ctl.compareFile.empty())text+=L"\r\nTệp cần so sánh · "+ctl.compareFile;
+        }else if(!report.rows.empty())text=report.overview();
+        if(page==navReport&&report.rows.empty())page=navHome;
+        SetWindowTextW(c[status],text.c_str());filter();layout();
     }
     void work(std::function<void()> task,bool capture=false){
         ctl.reset();ctl.busy=true;recording=capture;error.clear();
@@ -180,7 +405,12 @@ struct App {
         });
     }
     void select(const W&p){
-        if(p.empty())return;
+        if(p.empty()||ctl.busy)return;
+        auto ext=lower(fs::path(p).extension().wstring());
+        if((ext!=L".exe"&&ext!=L".msi")||!plain(p)){
+            tell(window,L"Chỉ chọn một bộ cài EXE hoặc MSI trên ổ cục bộ, ngoài thư mục liên kết.");return;
+        }
+        page=navHome;
         work([this,p]{ctl.say(L"Đang tính SHA-256 và xác minh chữ ký ngoại tuyến…");
             target.reset();report={};auto file=std::make_unique<Selection>(p,&ctl.stop);
             if(!ctl.stop)target=std::move(file);});
@@ -190,6 +420,7 @@ struct App {
         bool showError=!error.empty()&&(recording||!ctl.stop);
         if(recording)ctl.compareFile.clear();
         ctl.busy=false;recording=false;
+        reload();page=!report.rows.empty()&&!target?navReport:navHome;
         SendMessageW(c[scope],CB_SETCURSEL,0,0);SetWindowTextW(c[query],L"");refresh();
         if(showError)tell(window,error,MB_ICONERROR);
     }
@@ -201,10 +432,18 @@ struct App {
         if(id==extend){ctl.minutes=120;EnableWindow(c[extend],FALSE);return;}
         if(ctl.busy)return;
         switch(id){
+            case navHome:case navLog:case navReport:case navTools:navigate(ID(id));break;
+            case openRecent:{
+                int index=ListView_GetNextItem(c[recent],-1,LVNI_SELECTED);
+                if((page==navHome||page==navLog)&&size_t(index)<sessions.size())openSaved(sessions[index].path);
+                break;
+            }
+            case relocateTool:relocate(window);break;
+            case resetFolder:chooseFolder(home());fallback=false;dir=home();reload();refresh();break;
             case maintain:
                 if(upgrade(window,dir,false)){
                     if(!report.path.empty()&&!fs::exists(report.path)){report={};filter();}
-                    interrupted=findInterrupted(dir);refresh();
+                    reload();refresh();
                 }
                 break;
             case pick:select(dialog(window,false));break;
@@ -217,25 +456,27 @@ struct App {
                 refresh();break;
             }
             case track:
-                if(target)work([this]{
+                if(page==navHome&&target)work([this]{
                     report={};runCapture(window,ctl,report,*target,dir);target.reset();
                 },true);
                 break;
             case normal:
-                if(target&&target->same()){startExe(target->path,L"");target.reset();refresh();}
+                if(page==navHome&&target&&target->same()){startExe(target->path,L"");target.reset();refresh();}
                 else tell(window,L"Tệp đã thay đổi. Hãy chọn lại.",MB_ICONWARNING);
                 break;
             case cancel:target.reset();refresh();break;
             case folder:{
                 auto p=dialog(window,true,dir);if(p.empty())break;
-                fs::path next=fs::path(p)/L"InstallTracker";privateFolder(next,false);dir=next;refresh();break;
+                fs::path next(p);
+                if(next.filename()!=L"InstallTracker")next/=L"InstallTracker";
+                chooseFolder(next);dir=next;fallback=false;reload();refresh();break;
             }
             case addVerb:case removeVerb:
                 menu(id==addVerb);
                 tell(window,id==addVerb?L"Đã đăng ký cho tài khoản này. Nhấp chuột phải rồi chọn Hiển thị thêm tùy chọn.":L"Đã gỡ lệnh của InstallTracker.");break;
             case history:{
                 W p=dialog(window,false,dir,true);
-                if(!p.empty())work([this,p]{Report next;next.read(p);target.reset();report=std::move(next);});
+                openSaved(p);
                 break;
             }
             case rescan:work([this]{
@@ -270,13 +511,14 @@ struct App {
                 Report check;check.read(report.path);
                 if(!DeleteFileW(report.path.c_str()))throw std::runtime_error("delete");
                 if(report.path.filename().wstring()==interrupted)interrupted.clear();
-                report={};refresh();break;
+                report={};reload();page=navLog;refresh();break;
             }
         }
     }
     ~App(){
         if(worker.joinable()){ctl.stop=true;worker.join();}
-        for(auto f:{font,bold,title})if(f)DeleteObject(f);
+        if(rowHeight)ImageList_Destroy(rowHeight);
+        for(auto f:{font,bold,title,captionFont,headline})if(f)DeleteObject(f);
         DeleteObject(background);
     }
 };
@@ -324,7 +566,23 @@ static LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM w,LPARAM l){
             case WM_COPYDATA:
                 try{return receiveSelection(*app,(HWND)w,reinterpret_cast<const COPYDATASTRUCT*>(l));}
                 catch(...){return FALSE;}
-            case WM_GETMINMAXINFO:((MINMAXINFO*)l)->ptMinTrackSize={app->px(1150),app->px(660)};return 0;
+            case WM_GETMINMAXINFO:((MINMAXINFO*)l)->ptMinTrackSize={app->px(778),app->px(479)};return 0;
+            case WM_DROPFILES:app->drop((HDROP)w);return 0;
+            case WM_DRAWITEM:if(w&&l){app->button(*reinterpret_cast<DRAWITEMSTRUCT*>(l));return TRUE;}break;
+            case WM_DPICHANGED:{
+                if(!app->ready)break;
+                auto s=(RECT*)l;
+                app->changeFonts(HIWORD(w));
+                SetWindowPos(h,nullptr,s->left,s->top,s->right-s->left,s->bottom-s->top,SWP_NOACTIVATE|SWP_NOZORDER);
+                app->layout();return 0;
+            }
+            case WM_ERASEBKGND:return 1;
+            case WM_PRINTCLIENT:if(app->ready){app->render((HDC)w);return 0;}break;
+            case WM_PAINT:{
+                PAINTSTRUCT paint{};auto dc=BeginPaint(h,&paint);
+                if(app->ready)app->render(dc);
+                EndPaint(h,&paint);return 0;
+            }
             case WM_SIZE:if(w!=SIZE_MINIMIZED&&app->c[table])app->layout();return 0;
             case WM_COMMAND:app->command(LOWORD(w),HIWORD(w));return 0;
             case WM_NOTIFY:app->notify((NMHDR*)l);return 0;
@@ -335,8 +593,8 @@ static LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM w,LPARAM l){
                 }
                 return 0;
             case doneMsg:app->complete();return 0;
-            case WM_CTLCOLORSTATIC:{
-                HDC dc=(HDC)w;SetBkColor(dc,RGB(244,248,249));SetTextColor(dc,(HWND)l==app->c[header]?RGB(0,105,91):RGB(29,54,63));return (LRESULT)app->background;
+            case WM_CTLCOLOREDIT:case WM_CTLCOLORSTATIC:{
+                HDC dc=(HDC)w;SetBkColor(dc,app->color.paper);SetTextColor(dc,app->color.ink);return (LRESULT)app->background;
             }
             case WM_CLOSE:
                 if(app->ctl.busy){
@@ -353,8 +611,8 @@ static LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM w,LPARAM l){
     return DefWindowProcW(h,msg,w,l);
 }
 inline int ui(int argc,wchar_t**argv){
+    int handoff=desktopEntry(argc,argv);if(handoff>=0)return handoff;
     if(argc>2){tell(nullptr,L"Chỉ nhận một tệp EXE hoặc MSI.");return 2;}
-    if(IsUserAnAdmin()){tell(nullptr,L"Hãy mở InstallTracker ở quyền người dùng thông thường. Chỉ bộ ghi cần quyền quản trị.",MB_ICONWARNING);return 3;}
     Handle mutex(CreateMutexW(nullptr,FALSE,(L"Local\\InstallTracker."+userSid()).c_str()));
     if(!mutex||GetLastError()==ERROR_ALREADY_EXISTS){
         HWND old=nullptr;
@@ -374,25 +632,39 @@ inline int ui(int argc,wchar_t**argv){
         }
         return 0;
     }
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
+
     INITCOMMONCONTROLSEX ic{sizeof(ic),ICC_LISTVIEW_CLASSES|ICC_STANDARD_CLASSES};InitCommonControlsEx(&ic);
     App app;app.dpi=GetDpiForSystem();
     WNDCLASSW wc{};wc.lpfnWndProc=windowProc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=cls;
-    wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=app.background;wc.hIcon=LoadIconW(nullptr,IDI_APPLICATION);
+    wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(wc.hInstance,MAKEINTRESOURCEW(101));
     if(!RegisterClassW(&wc))return 5;
+    RECT workArea{};SystemParametersInfoW(SPI_GETWORKAREA,0,&workArea,0);
+    int availW=workArea.right-workArea.left,availH=workArea.bottom-workArea.top;
+    int winW=std::min(app.px(1200),availW),winH=std::min(app.px(760),availH);
     HWND h=CreateWindowExW(0,cls,L"InstallTracker  ·  Theo dõi cài đặt",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
-        CW_USEDEFAULT,CW_USEDEFAULT,app.px(1190),app.px(760),nullptr,nullptr,wc.hInstance,&app);
+        workArea.left+(availW-winW)/2,workArea.top+(availH-winH)/2,winW,winH,nullptr,nullptr,wc.hInstance,&app);
     if(!h)return 6;
     ShowWindow(h,SW_SHOW);UpdateWindow(h);
     if(argc==2)app.select(argv[1]);
-    else try{if(upgrade(h,app.dir,true)){app.interrupted=findInterrupted(app.dir);app.refresh();}}
-    catch(...){tell(h,L"Không thể kiểm tra bản cũ. Có thể chọn Nâng cấp để kiểm tra thủ công.");}
+    else try{if(upgrade(h,app.dir,true)){app.reload();app.refresh();}}
+    catch(...){tell(h,L"Không thể kiểm tra bản cũ. Chọn Công cụ → Quản lý bản cũ để kiểm tra thủ công.");}
     MSG msg{};
-    while(GetMessageW(&msg,nullptr,0,0)>0)if(!IsDialogMessageW(h,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}
+    while(GetMessageW(&msg,nullptr,0,0)>0){
+        if(msg.message==WM_KEYDOWN&&!app.ctl.busy&&IsWindowEnabled(h)&&(GetKeyState(VK_CONTROL)&0x8000)){
+            if(msg.wParam=='O'){PostMessageW(h,WM_COMMAND,pick,0);continue;}
+            if(msg.wParam=='F'&&app.page==navReport){SetFocus(app.c[query]);continue;}
+            if(msg.wParam>='1'&&msg.wParam<='4'){PostMessageW(h,WM_COMMAND,navHome+(msg.wParam-'1'),0);continue;}
+        }
+        if(msg.message==WM_KEYDOWN&&msg.wParam==VK_RETURN&&GetFocus()==app.c[recent]){
+            PostMessageW(h,WM_COMMAND,openRecent,0);continue;
+        }
+        if(!IsDialogMessageW(h,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}
+    }
     return 0;
 }
 }
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     int argc=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);if(!argv)return 1;
     CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);

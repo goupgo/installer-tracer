@@ -52,7 +52,7 @@ static int observeDiscord(const W&path){
     std::vector<Row> rows;
     CaptureBuffer buffer{rows};
     Session session([&](Row r){buffer.append(std::move(r));});
-    session.prepare();
+    session.prepare(true);
     std::cout<<"DISCORD readiness=1 network="<<session.network<<std::endl;
     session.launch(path,L"-s",[&]{return input.same();});input.lock.reset();
     auto start=Clock::now(),quiet=start;
@@ -64,7 +64,7 @@ static int observeDiscord(const W&path){
         if(!GetExitCodeProcess(session.target.h,&exitCode))break;
         if(exitCode!=STILL_ACTIVE&&Clock::now()-quiet>15s)break;
         if(buffer.overflow)break;
-        Sleep(15);
+        if(!session.saturated)Sleep(6);
     }
     session.stop();
     const auto update=base/L"Update.exe";
@@ -97,6 +97,10 @@ static int observeDiscord(const W&path){
         <<" unmatched="<<std::stoull(m[5])<<" cuts="<<std::stoull(m[6])<<" rootLinked="<<std::stoull(m[8])<<" stopped="<<std::stoull(m[9])<<std::endl;
     std::cout<<"DISCORD raw="<<buffer.events<<" retainedBytes="<<buffer.ram<<" overflow="<<buffer.overflow
         <<" rootExit="<<buffer.rootEnded<<" requested="<<std::stoull(m[11])<<std::endl;
+    checkThat(session.diagnostics.size()==23,"missing capture counters");
+    std::cout<<"DISCORD metrics";
+    for(size_t i=1;i<session.diagnostics.size();i++)std::cout<<" "<<std::stoull(session.diagnostics[i]);
+    std::cout<<std::endl;
     if(buffer.overflow||!buffer.rootEnded||m[11]!=L"1")return 13;
     if(exitCode!=0||!hasUpdate||!hasApp)return 10;
     if(!roots||!updaters||!observedApp||!observedUpdate||m[8]!=L"1"||m[9]!=L"1")return 11;

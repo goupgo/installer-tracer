@@ -1,5 +1,6 @@
 #pragma once
 #include "config.hpp"
+#include <future>
 namespace it {
 struct Report {
     std::vector<Row> rows;
@@ -70,7 +71,7 @@ struct CaptureBuffer {
     std::set<W> distinct;
     U events=0;
     void append(Row r){
-        ++events;
+        events+=r.count;
         if(overflow)return;
         if(rows.size()>=60000||ram>=48*1024*1024){overflow=true;return;}
         last=Clock::now();
@@ -81,7 +82,7 @@ struct CaptureBuffer {
         if((r.group==file&&r.action==L"Ghi")||r.group==net){
             W k=pack({r.actor,r.action,r.name,r.other,r.result});
             auto [ix,added]=aggregate.emplace(k,rows.size());
-            if(!added){auto &old=rows[ix->second];old.bytes+=r.bytes;old.count++;return;}
+            if(!added){auto &old=rows[ix->second];old.bytes+=r.bytes;old.count+=r.count;return;}
         }else if(r.group==file&&(r.action==L"Xóa"||r.action==L"Đổi tên"))aggregate.clear();
         ram+=sizeof(r)+pack(r.fields()).size()*2;rows.emplace_back(std::move(r));
     }
@@ -92,7 +93,7 @@ inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,con
     Database db(report.path,true);
     auto &rows=report.rows;
     rows.push_back({L"Phiên",L"Tệp đã chọn",input.path,input.hash,input.sign,unclear,
-        input.publisher+L" · "+version()+L" · InstallTracker 0.2 · "+now(),L"",0,input.size});
+        input.publisher+L" · "+version()+L" · InstallTracker 0.3 · "+now(),L"",0,input.size});
     db.save(rows,0);size_t saved=rows.size();
     ctl.say(L"Đang đọc cấu hình ban đầu…");
     std::map<W,Observation> initial;
@@ -108,21 +109,32 @@ inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,con
     auto &rootEnded=buffer.rootEnded;
     Session s([&](Row r){buffer.append(std::move(r));});
     ctl.say(L"Đang chờ quyền quản trị cho bộ ghi và kiểm tra ba nguồn bắt buộc…");
-    s.prepare();
+    s.prepare(true);
     if(!s.network&&MessageBoxW(parent,L"Thiếu nguồn mạng. Bạn muốn tiếp tục ghi một phần?",L"InstallTracker",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)throw std::runtime_error("network");
     if(ctl.stop||!input.same())throw std::runtime_error("changed or cancelled");
     s.arm();
     auto start=Clock::now();last=start;
     s.launch(input.path,L"",[&]{return !ctl.stop&&input.same();});input.lock.reset();
     auto nextSave=start+500ms,update=start;U used=db.used();
+    // Only one SQLite transaction at a time. Its owner receives an immutable
+    // copy of a bounded prefix. The final transaction refreshes merged counts.
+    std::future<U> saving;
     bool early=false;auto suggestAt=start+15s;
     Limits limits;
     while(s.active&&!limits.closing&&!overflow&&Clock::now()-start<121min){
         s.pump();
         auto t=Clock::now();
-        if(t>=nextSave||rows.size()-saved>512){
-            if(saved<rows.size()){db.save(rows,saved);saved=rows.size();}
-            used=db.used();nextSave=t+500ms;
+        if(saving.valid()&&saving.wait_for(0ms)==std::future_status::ready)used=saving.get();
+        if(!saving.valid()&&saved<rows.size()&&(t>=nextSave||rows.size()-saved>=512)){
+            size_t end=saved;U estimate=0;
+            while(end<rows.size()&&end-saved<1024&&estimate<2ull*1024*1024){
+                auto &r=rows[end++];estimate+=sizeof(Row)+2*(r.name.size()+r.other.size()+r.reason.size()+r.original.size());
+            }
+            std::vector<Row> part(rows.begin()+saved,rows.begin()+end);
+            saving=std::async(std::launch::async,[&db,data=std::move(part)]{
+                db.save(data,0);return db.used();
+            });
+            saved=end;nextSave=t+500ms;
         }
         if(ctl.extra.exchange(0))suggestAt=t+60s;
         U elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(t-start).count();
@@ -141,10 +153,11 @@ inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,con
             if(!s.lossWarning.empty())msg+=L"\r\n"+s.lossWarning;
             ctl.say(msg);update=t+300ms;
         }
-        Sleep(15);
+        if(!s.saturated)Sleep(6);
     }
     ctl.say(L"Đang nhận nốt sự kiện, kiểm tra đã đóng bộ ghi và đối chiếu dữ liệu…");
     s.stop();
+    if(saving.valid())saving.get();
     if(overflow)report.reason=L"Đạt giới hạn bộ nhớ hoặc số dòng";
     if(report.reason.empty())report.reason=L"Bộ ghi kết thúc ngoài dự kiến";
     auto &m=s.stats;bool valid=m.size()==12;
@@ -153,11 +166,31 @@ inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,con
     if(valid){
         for(int i=1;i<=6;i++)if(m[i]!=L"0")missing=true;
         if(m[8]!=L"1"||m[9]!=L"1"||m[10]!=L"0"||m[11]!=L"1")missing=true;
-        details=L"Mất sự kiện "+m[1]+L", mất bộ đệm "+m[2]+L", tràn hàng đợi "+m[3]+L", lỗi đọc "+m[4]+L", chưa ghép "+m[5]+L", cắt nhánh "+m[6]+L", loại nội bộ "+m[7]+L".";
+        details=L"Mất sự kiện "+m[1]+L", mất bộ đệm "+m[2]+L", bỏ qua nội bộ "+m[3]+L", lỗi đọc "+m[4]+L", chưa ghép "+m[5]+L", cắt nhánh "+m[6]+L", loại nội bộ "+m[7]+L".";
         if(m[8]!=L"1")details+=L" Không xác minh được tiến trình gốc.";
         if(m[9]!=L"1")details+=L" Chưa xác minh đã tắt ETW.";
     }
     if(!s.network)details+=L" Thiếu nguồn mạng.";
+    if(early)details+=L" Dừng khi phiên chưa yên tĩnh đủ 15 giây hoặc đã chạm hạn.";
+    if(!before.gaps.empty()){details+=L" Thiếu cấu hình đầu phiên.";missing=true;}
+    if(std::any_of(rows.begin(),rows.end(),[](const Row&r){return r.group==L"Cấu hình"&&r.action==L"Thiếu dữ liệu";})){
+        details+=L" Đối chiếu tác vụ chưa đủ.";missing=true;
+    }
+    auto &d=s.diagnostics;
+    if(d.size()==23){
+        W numeric;
+        for(size_t i=1;i<d.size();++i){if(i!=1)numeric+=L" ";numeric+=d[i];}
+        rows.push_back({L"Phiên",L"Bộ đếm",L"Chẩn đoán",L"",L"22 chỉ số",direct,numeric});
+        W queue=L"Bỏ qua khi tiếp nhận "+d[1]+L", sắp xếp "+d[2]+L", chuyển dữ liệu "+d[6]+
+            L". Bảng đầy · tệp "+d[3]+L", khóa "+d[4]+L", yêu cầu "+d[5]+L".";
+        if(d[1]!=L"0")queue+=L" Tiếp nhận từ "+d[16]+L" đến "+d[17]+L" ms.";
+        if(d[2]!=L"0")queue+=L" Sắp xếp từ "+d[18]+L" đến "+d[19]+L" ms.";
+        queue+=L" Đỉnh · "+d[10]+L" sự kiện đầu vào, "+d[11]+L" chờ xếp, "+d[12]+L" lô chờ gửi.";
+        rows.push_back({L"Phiên",L"Hàng đợi",L"Tiếp nhận và xử lý",L"",valid?m[3]+L" lượt bỏ qua":L"Chưa xác minh",direct,queue});
+        W links=L"Thiếu đường dẫn "+d[7]+L", tên khóa "+d[8]+L", kết quả thao tác "+d[9]+
+            L". Có "+d[13]+L" sự kiện tới trễ trên toàn nguồn. Không cộng số đến trễ vào số chưa ghép.";
+        rows.push_back({L"Phiên",L"Đối chiếu sự kiện",L"Ghép yêu cầu và kết quả",L"",valid?m[5]+L" lượt chưa ghép":L"Chưa xác minh",direct,links});
+    }else{details+=L" Thiếu bộ đếm từng bước.";missing=true;}
     details+=L" Một số yêu cầu ghi bị chặn trước khi Windows phát sự kiện có thể không xuất hiện.";
     rows.push_back({L"Phiên",L"Giới hạn nguồn",L"Sổ đăng ký",L"",L"Chưa xác minh đủ yêu cầu bị từ chối",unclear,
         L"Bài thử ghi vào khóa chỉ cho đọc bị Windows từ chối nhưng không có sự kiện tương ứng. Đừng suy ra mọi yêu cầu đều thành công."});

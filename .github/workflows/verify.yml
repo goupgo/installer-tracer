@@ -1,7 +1,7 @@
 name: Verify InstallTracker
 on:
   push:
-    branches: [main, feature/install-tracker, fix/explorer-selection, feature/self-upgrade]
+    branches: [main, feature/install-tracker, fix/explorer-selection, feature/self-upgrade, feature/observer-03]
     paths-ignore: ['docs/**', '*.md']
   pull_request:
     branches: [main]
@@ -13,83 +13,8 @@ concurrency:
   group: verify-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  upgrade:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/self-upgrade'
-    runs-on: windows-2025
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - name: Build the desktop and selection harness
-        shell: pwsh
-        run: ./build.ps1 -UpgradeTests
-      - name: Check protected history and recovery
-        shell: pwsh
-        run: ./bin/upgrade.exe
-      - name: Check forwarding between processes with a local fixture
-        shell: pwsh
-        run: |
-          Copy-Item bin/fixture.exe 'bin/Bộ cài (1).exe'
-          ./bin/selection.exe --select 'bin/Bộ cài (1).exe'
-          if ($LASTEXITCODE) { throw "Selection result $LASTEXITCODE" }
-      - name: Package only the tested observer before the vendor install
-        shell: pwsh
-        run: |
-          $hash=(Get-FileHash bin/InstallTracker.exe -Algorithm SHA256).Hash
-          Write-Host "OBSERVER SHA256 $hash"
-          "$hash  InstallTracker.exe" | Set-Content bin/SHA256SUMS -Encoding ascii
-          Copy-Item LICENSE bin/LICENSE
-      - name: Keep unsigned preview isolated from third-party files
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: InstallTracker-0.2-win-x64
-          path: |
-            bin/InstallTracker.exe
-            bin/LICENSE
-            bin/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 14
-  selection:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/fix/explorer-selection'
-    runs-on: windows-2025
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - name: Build the desktop and selection harness
-        shell: pwsh
-        run: ./build.ps1 -SelectionTests
-      - name: Check forwarding between processes with a local fixture
-        shell: pwsh
-        run: |
-          Copy-Item bin/fixture.exe 'bin/Bộ cài (1).exe'
-          ./bin/selection.exe --select 'bin/Bộ cài (1).exe'
-          if ($LASTEXITCODE) { throw "Selection result $LASTEXITCODE" }
-      - name: Package only the tested observer before the vendor install
-        shell: pwsh
-        run: |
-          $hash=(Get-FileHash bin/InstallTracker.exe -Algorithm SHA256).Hash
-          Write-Host "OBSERVER SHA256 $hash"
-          "$hash  InstallTracker.exe" | Set-Content bin/SHA256SUMS -Encoding ascii
-          Copy-Item LICENSE bin/LICENSE
-      - name: Keep unsigned preview isolated from third-party files
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: InstallTracker-0.1.1-win-x64
-          path: |
-            bin/InstallTracker.exe
-            bin/LICENSE
-            bin/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 14
-      - name: Validate official installer and capture on a disposable machine
-        shell: pwsh
-        timeout-minutes: 6
-        run: ./tests/discord.ps1
   windows:
-    if: github.ref != 'refs/heads/feature/self-upgrade' && github.ref != 'refs/heads/fix/explorer-selection' && (github.event_name != 'pull_request' || (github.head_ref != 'feature/install-tracker' && github.head_ref != 'fix/explorer-selection' && github.head_ref != 'feature/self-upgrade') || github.event.pull_request.head.repo.full_name != github.repository)
+    if: github.event_name != 'pull_request' || !contains(fromJSON('["feature/install-tracker","fix/explorer-selection","feature/self-upgrade","feature/observer-03"]'), github.head_ref) || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-2025
     timeout-minutes: 25
     steps:
@@ -101,7 +26,69 @@ jobs:
         id: build
         run: |
           Write-Host "VERSION: $([Environment]::OSVersion.Version) / pwsh $($PSVersionTable.PSVersion)"
-          ./build.ps1
+          ./build.ps1 -Package
+      - name: Synthetic desktop rendering
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          ./tests/render.ps1
+      - name: Setup installation and clean removal
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          ./tests/installer.ps1
+      - name: Old history and recovery
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          ./bin/upgrade.exe
+      - name: Task service and rights
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          ./bin/privilege.exe
+      - name: Relocation on disposable files
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          ./bin/relocate.exe
+      - name: Forward a Unicode path
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          Copy-Item bin/fixture.exe 'bin/Bộ cài (1).exe'
+          ./bin/selection.exe --select 'bin/Bộ cài (1).exe'
+      - name: Bounded stress and diagnostics
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          ./bin/capture.exe
+      - name: Identify unsigned evaluation binary
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $hash=(Get-FileHash bin/InstallTracker.exe -Algorithm SHA256).Hash
+          Write-Host "SHA256 $hash"
+          "$hash  InstallTracker.exe" | Set-Content bin/SHA256SUMS -Encoding ascii
+          $setup=(Get-FileHash bin/InstallTrackerSetup.exe -Algorithm SHA256).Hash
+          Write-Host "SETUP SHA256 $setup"
+          "$setup  InstallTrackerSetup.exe" | Add-Content bin/SHA256SUMS -Encoding ascii
+          Copy-Item LICENSE bin/LICENSE
+      - name: Keep evaluation build for inspection, including failed tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: InstallTracker-0.3-win-x64
+          path: |
+            bin/InstallTracker.exe
+            bin/LICENSE
+            bin/InstallTrackerSetup.exe
+            bin/home.png
+            bin/tools.png
+            bin/session.png
+            bin/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
       - name: Portable model and private export
         shell: pwsh
         run: ./bin/model.exe
@@ -155,22 +142,8 @@ jobs:
         run: |
           ./bin/windows.exe
           if ($LASTEXITCODE) { throw "Windows integration result $LASTEXITCODE" }
-      - name: Identify unsigned evaluation binary
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      - name: Verify official Discord package on isolated runner
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/feature/observer-03' }}
         shell: pwsh
-        run: |
-          $hash=(Get-FileHash bin/InstallTracker.exe -Algorithm SHA256).Hash
-          Write-Host "SHA256 $hash"
-          "$hash  InstallTracker.exe" | Set-Content bin/SHA256SUMS -Encoding ascii
-          Copy-Item LICENSE bin/LICENSE
-      - name: Keep evaluation build for inspection, including failed tests
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: InstallTracker-evaluation-win-x64
-          path: |
-            bin/InstallTracker.exe
-            bin/LICENSE
-            bin/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 14
+        timeout-minutes: 6
+        run: ./tests/discord.ps1

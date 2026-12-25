@@ -29,6 +29,19 @@ inline W json(const W&s){
     }
     out<<L'"';return out.str();
 }
+inline std::vector<W> readMetrics(const Row&r){
+    if(r.group!=L"Phiên"||r.action!=L"Bộ đếm"||r.reason.size()>462||r.reason.find_first_not_of(L"0123456789 ")!=W::npos)return {};
+    std::wistringstream src(r.reason);std::vector<W> fields;W v;
+    while(src>>v){if(v.size()>20)return {};fields.push_back(v);}
+    if(fields.size()!=22)return {};
+    return fields;
+}
+inline W publicMetrics(const Row&r){
+    auto d=readMetrics(r);
+    if(d.empty())return {};
+    return L"Bỏ qua · đầu vào "+d[0]+L", sắp xếp "+d[1]+L", bảng tệp "+d[2]+L", bảng khóa "+d[3]+L", bảng yêu cầu "+d[4]+
+           L", kênh gửi "+d[5]+L". Chưa ghép · thiếu tên tệp "+d[6]+L", tên khóa "+d[7]+L", kết quả "+d[8]+L". Đến trễ "+d[12]+L".";
+}
 struct Aliases {
     std::map<W,W> table;
     W alias(const W&s){
@@ -39,7 +52,7 @@ struct Aliases {
         r.name=alias(r.name);r.original.clear();r.identity=alias(r.identity);
         if(r.group!=net||(!r.other.starts_with(L"TCP/")&&!r.other.starts_with(L"UDP/"))||r.other.find_first_not_of(L"0123456789",4)!=W::npos)r.other=alias(r.other);
         r.actor=alias(r.actor);
-        r.reason.clear();
+        if(readMetrics(r).empty())r.reason.clear();
         if(r.group==L"Phiên"||r.group==L"Sản phẩm"||r.group==L"Cấu hình"||r.group==L"Đối chiếu"){
             r.result=alias(r.result);r.state=alias(r.state);
         }
@@ -63,7 +76,21 @@ struct Export {
         Aliases mask;
         W mode=share?L"Đã che thông tin":L"Cục bộ";
         W quality=partial?L"Ghi một phần":L"Đã kết thúc trong phạm vi nguồn đã bật";
-        page=LR"(<!doctype html><html lang="vi"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>InstallTracker</title><style>body{margin:36px;font:15px 'Segoe UI',sans-serif;color:#183138;background:#f6f9f9}h1{font-weight:600;color:#00594e}article{background:#e0efec;padding:18px;white-space:pre-line;line-height:1.7}table{border-collapse:collapse;font-size:14px;background:white;margin-top:24px}td,th{padding:10px;border-bottom:1px solid #dce7e5;text-align:left;vertical-align:top;overflow-wrap:anywhere;min-width:78px}td:nth-child(3){min-width:240px}th{position:sticky;top:0;background:#154a49;color:white}tr:hover{background:#f0faf9}</style><h1>InstallTracker</h1><p>)"+mode+L" · "+quality+L"</p><article>"+html(summary(rows))+L"</article><p>Chỉ tính thay đổi dung lượng logic đã xác minh. Các dấu vết quan sát được không chứng minh quyền sở hữu riêng. Yêu cầu ghi sổ đăng ký bị chặn sớm có thể không xuất hiện.</p><table><thead><tr>";
+        W stats,checks;
+        std::map<W,U> groups;
+        for(const auto&r:rows){
+            groups[r.group]++;
+            if(r.group==L"Phiên"&&r.action==L"Bộ đếm")stats=publicMetrics(r);
+            if(!share&&((r.group==L"Phiên"&&r.action==L"Chất lượng")||
+              (r.group==L"Cấu hình"&&r.name==L"Tác vụ theo lịch")))checks+=L"<p>"+html(r.reason)+L"</p>";
+        }
+        page=LR"IT(<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>InstallTracker · Nhật ký cài đặt</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#f2f6f7;color:#112b36;font:15px/1.55 "Segoe UI",sans-serif}header{background:#112b36;color:#fff;padding:20px 4vw;font-size:21px;font-weight:650}header small{float:right;color:#96e4d8;font-size:14px}main{padding:18px 4vw 32px}h1{font-size:26px;margin:0 0 12px}article,section{background:white;margin:10px 0;border:1px solid #d9e5e5;border-radius:12px}article{padding:15px 20px;white-space:pre-line}aside{display:flex;gap:10px;flex-wrap:wrap}aside span{border:1px solid #d2e3e2;border-radius:10px;flex:1;padding:10px 15px;background:white;white-space:nowrap}aside b{display:block;font-size:21px;color:#087366;font-variant-numeric:tabular-nums}p{margin:8px 0}section{overflow:auto;max-height:70vh}table{border-collapse:separate;border-spacing:0;font-size:14px;width:100%}th,td{padding:9px 12px;border-bottom:1px solid #e3ebed;min-width:115px;text-align:left;vertical-align:top;overflow-wrap:anywhere}td:nth-child(3){min-width:300px}td:nth-child(7){min-width:255px}th{position:sticky;top:0;background:#12424a;color:white;white-space:nowrap}tr:nth-child(even){background:#f8fafb}tr:hover{background:#def4ef}details{padding:8px 0;color:#40565f}summary{color:#085d56;cursor:pointer}@media print{section{max-height:none;overflow:visible}table{font-size:7pt}td,th{min-width:0!important;padding:2px;white-space:normal}}</style>
+<header>InstallTracker<small>)IT"+html(mode)+L"</small></header><main><h1>"+html(quality)+L"</h1><aside>";
+        for(auto&[title,n]:groups)page+=L"<span>"+html(title)+L"<b>"+num(n)+L"</b></span>";
+        page+=L"</aside><article>"+html(summary(rows))+L"</article>";
+        if(!stats.empty())page+=L"<p>"+html(stats)+L"</p>";
+        page+=checks+L"<details><summary>Cách đọc số liệu và giới hạn</summary><p>Các ô đếm số dòng sau khi gộp. Cột Số lần cho biết số thao tác trên từng dòng. Chỉ tính thay đổi dung lượng logic đã xác minh. Không thể suy ra quyền sở hữu độc quyền. Windows có thể chặn yêu cầu trước khi phát sự kiện. Bản chia sẻ giữ số đếm chẩn đoán và che đường dẫn.</p></details><section><table><thead><tr>";
         W header;
         for(auto &t:titles){page+=L"<th>"+html(t)+L"</th>";if(!header.empty())header+=L",";header+=csv(t);}
         page+=L"</tr></thead><tbody>";
@@ -86,7 +113,7 @@ struct Export {
             }
             page+=L"</tr>";document+=L"}";table+=L"\r\n";
         }
-        document+=L"]}";page+=L"</tbody></table></html>";
+        document+=L"]}";page+=L"</tbody></table></section></main></html>";
     }
 };
 }

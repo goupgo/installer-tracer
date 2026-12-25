@@ -1,5 +1,6 @@
 #pragma once
 #include "win.hpp"
+#include <condition_variable>
 namespace it {
 // Manifest providers only. Classic kernel logger event IDs have different meanings.
 constexpr GUID sources[]={
@@ -25,10 +26,12 @@ struct Fields {
     }
     U value(const wchar_t*name,U missing=0)const{U v=0;return get(name,&v,8)?v:missing;}
     W str(const wchar_t*name)const{
-        W s((size_t(r->UserDataLength)+2)/2,0);
-        ULONG n=get(name,s.data(),ULONG(s.size()*2));
-        if(!n||n%2)return {};
-        s.resize(n/2);if(s.back()==0)s.pop_back();return s;
+        PROPERTY_DATA_DESCRIPTOR d{};d.PropertyName=(ULONGLONG)name;d.ArrayIndex=ULONG_MAX;
+        ULONG n=0;
+        if(TdhGetPropertySize(r,0,nullptr,1,&d,&n)||!n||n%2||n>ULONG(r->UserDataLength)+2)return {};
+        W s(n/2,0);
+        if(TdhGetProperty(r,0,nullptr,1,&d,n,(BYTE*)s.data()))return {};
+        if(s.back()==0)s.pop_back();return s;
     }
 };
 struct Trace {
@@ -37,12 +40,39 @@ struct Trace {
     EVENT_TRACE_LOGFILEW log{};
     std::mutex lock;
     std::vector<Event> queue;
+    std::condition_variable ready;
+    QueueMeter intake{65536,12ull<<20};
+    // These fixed-length File schemas are checked against TDH on the first
+    // record per session. Unknown layouts and 32-bit headers keep using TDH.
+    std::array<int,4> knownLayout{};
+    bool fixedFile(Fields f,int n,Event&e){
+        auto r=f.r;
+        if(!(r->EventHeader.Flags&EVENT_HEADER_FLAG_64_BIT_HEADER)||r->UserData==nullptr)return false;
+        auto v=r->EventHeader.EventDescriptor.Version;
+        bool write=n==16;
+        if((!write&&n!=14)||v>1)return false;
+        if(r->UserDataLength!=(write?48:(v?28:32)))return false;
+        int &known=knownLayout[(write?2:0)+v];
+        auto bytes=static_cast<const BYTE*>(r->UserData);
+        size_t pos=write?8:0;
+        U irp=0,obj=0;D amount=0;
+        memcpy(&irp,bytes+pos,8);
+        memcpy(&obj,bytes+pos+(v?8:16),8);
+        if(write)memcpy(&amount,bytes+(v?36:40),4);
+        if(!known){
+            bool matches=irp&&obj&&irp==f.value(L"Irp")&&obj==f.value(L"FileObject")&&
+                (!write||amount==f.value(L"IOSize",~U(0)));
+            if(!matches)return false;
+            known=1;
+        }
+        e.k=write?Write:Close;e.irp=irp;e.object=obj;e.size=amount;
+        return true;
+    }
     std::atomic<U> dropped{0},bad{0},excluded{0};
     std::atomic<bool> finished{false};
     std::thread worker;
     DWORD ui=0,self=GetCurrentProcessId();
     ULONG netError=0;
-    U mem=0;
     bool stopped=false,verified=false;
     DWORD processResult=0;
     explicit Trace(DWORD peerPid):ui(peerPid){}
@@ -65,7 +95,7 @@ struct Trace {
             if(n==24 && h.EventDescriptor.Version==0 && !(h.Flags&EVENT_HEADER_FLAG_32_BIT_HEADER) && r->UserDataLength==20){
                 auto b=(BYTE*)r->UserData;
                 e.k=End;memcpy(&e.irp,b,8);memcpy(&e.size,b+8,8);memcpy(&e.status,b+16,4);
-            }else{
+            }else if(!fixedFile(f,n,e)){
                 e.irp=f.value(L"Irp");
                 if(n!=24)e.object=f.value(L"FileObject");
                 switch(n){
@@ -115,14 +145,24 @@ struct Trace {
             if(e.k!=Connect)e.size=f.value(L"size");
         }else return;
         if(e.k!=End&&(e.pid==ui||e.pid==self)){++excluded;return;}
-        std::lock_guard guard(lock);
-        U len=sizeof(e)+(e.name.capacity()+e.detail.capacity())*2;
-        if(queue.size()>=65536||mem+len>12*1024*1024){++dropped;return;}
-        mem+=len;queue.emplace_back(std::move(e));
+        bool wake=false;
+        {
+            std::lock_guard guard(lock);
+            if(!intake.reserve(eventCost(e),e.at)){++dropped;return;}
+            queue.emplace_back(std::move(e));wake=queue.size()==512;
+        }
+        if(wake)ready.notify_one();
+    }
+    void swapBatch(std::vector<Event>&batch){
+        batch.clear();
+        std::lock_guard guard(lock);batch.swap(queue);intake.clear();
     }
     std::vector<Event> take(){
-        std::lock_guard guard(lock);std::vector<Event> out;
-        out.swap(queue);mem=0;return out;
+        std::vector<Event> batch;swapBatch(batch);return batch;
+    }
+    void pause(){
+        std::unique_lock guard(lock);
+        ready.wait_for(guard,12ms,[this]{return queue.size()>=512||finished.load();});
     }
     static void prepare(Props&v){
         v.p.Wnode.BufferSize=sizeof(v);v.p.LoggerNameOffset=offsetof(Props,name);

@@ -19,7 +19,7 @@ struct UpgradeDialog {
         return FALSE;
     }
     void init(HWND w){
-        SetWindowTextW(w,L"InstallTracker 0.2  ·  Nâng cấp và giữ thành phần");
+        SetWindowTextW(w,L"InstallTracker 0.3  ·  Nâng cấp và giữ thành phần");
         auto add=[&](PCWSTR type,PCWSTR text,DWORD style,int id,int x,int y,int width,int height){
             RECT r{x,y,x+width,y+height};MapDialogRect(w,&r);
             HWND h=CreateWindowExW(0,type,text,WS_CHILD|WS_VISIBLE|style,r.left,r.top,r.right-r.left,r.bottom-r.top,w,
@@ -50,7 +50,7 @@ struct UpgradeDialog {
         for(i=0;i<5;i++)ListView_SetColumnWidth(list,i,LVSCW_AUTOSIZE_USEHEADER);
         backup=add(L"BUTTON",L"Sao lưu và kiểm tra từng tệp trước khi xóa (khuyến nghị)",BS_AUTOCHECKBOX|WS_TABSTOP,12,10,166,440,16);
         SendMessageW(backup,BM_SETCHECK,BST_CHECKED,0);
-        note=add(L"STATIC",L"Chỉ liệt kê tệp đã xác minh của bản 0.1 và 0.1.1. Báo cáo xuất, tệp lạ và ứng dụng khác luôn được giữ.",SS_NOPREFIX,13,10,185,440,24);
+        note=add(L"STATIC",L"Chỉ liệt kê tệp đã xác minh của bản 0.1, 0.1.1 và 0.2. Báo cáo xuất, tệp lạ và ứng dụng khác luôn được giữ.",SS_NOPREFIX,13,10,185,440,24);
         add(L"BUTTON",L"Giữ nguyên",WS_TABSTOP|BS_DEFPUSHBUTTON,IDCANCEL,244,213,90,21);
         add(L"BUTTON",L"Xem trước…",WS_TABSTOP,IDOK,342,213,108,21);
     }
@@ -106,9 +106,9 @@ inline bool upgrade(HWND owner,const fs::path&logs,bool startup){
         if(!oldVersion(candidate).empty())base=candidate;
     }
     if(startup){
-        if(base.empty()||!confirm(owner,L"Phát hiện InstallTracker cũ tại "+base.wstring()+L"\r\nXem tùy chọn giữ thành phần và chuyển menu sang 0.2?"))return false;
+        if(base.empty()||!confirm(owner,L"Phát hiện InstallTracker cũ tại "+base.wstring()+L"\r\nXem tùy chọn giữ thành phần và chuyển menu sang 0.3?"))return false;
     }else{
-        int pick=MessageBoxW(owner,L"Có · Chọn thư mục chứa InstallTracker.exe bản 0.1 hoặc 0.1.1.\r\nKhông · Chỉ xem lịch sử cũ trong thư mục lưu đang chọn.\r\nHủy · Giữ nguyên.",
+        int pick=MessageBoxW(owner,L"Có · Chọn thư mục chứa InstallTracker.exe bản 0.1, 0.1.1 hoặc 0.2.\r\nKhông · Chỉ xem lịch sử cũ trong thư mục lưu đang chọn.\r\nHủy · Giữ nguyên.",
             L"Nâng cấp InstallTracker",MB_YESNOCANCEL|MB_ICONQUESTION);
         if(pick==IDCANCEL)return false;
         if(pick==IDYES){base=dialog(owner,true,base);if(base.empty())return false;}

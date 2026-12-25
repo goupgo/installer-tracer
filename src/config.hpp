@@ -131,7 +131,7 @@ struct Snapshot {
         scan(HKEY_CURRENT_USER,L"Environment",0,3);
         scan(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment",0,3);
         scan(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services",0,2);
-        scan(HKEY_LOCAL_MACHINE,L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tasks",0,2);
+        // Scheduled tasks are compared through Task Scheduler 2.0 by the collector.
         scan(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\FirewallRules",0,0);
         for(auto folder:{FOLDERID_Startup,FOLDERID_CommonStartup}){
             try{

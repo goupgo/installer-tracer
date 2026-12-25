@@ -4,7 +4,7 @@ using namespace it;
 static void check(bool ok,const char*name){if(!ok)throw std::runtime_error(name);}
 static bool cancelled=false;
 static void CALLBACK cancelTest(HWND,UINT,UINT_PTR id,DWORD){
-    auto w=FindWindowW(L"#32770",L"InstallTracker 0.2  ·  Nâng cấp và giữ thành phần");
+    auto w=FindWindowW(L"#32770",L"InstallTracker 0.3  ·  Nâng cấp và giữ thành phần");
     if(!w)return;
     KillTimer(nullptr,id);
     HWND list=GetDlgItem(w,11);
@@ -23,7 +23,7 @@ int wmain(){
         Row row{L"Phiên",L"Tệp đã chọn",L"example.exe",L"",L"",unclear,L"Test · InstallTracker "+version+L" · 2026"};
         db.save({row},0,complete,false,L"Done");return path;
     };
-    auto old=session(L"0.1.1",true),current=session(L"0.2",true),open=session(L"0.1",false);
+    auto old=session(L"0.2",true),current=session(L"0.3",true),open=session(L"0.1",false);
     auto unknown=dir/L"personal.txt";std::ofstream(unknown)<<"preserve";
     std::ofstream(dir/(guid()+L".itdb"))<<"not a database";
     std::ofstream(dir/L"InstallTracker.exe")<<"unknown executable";

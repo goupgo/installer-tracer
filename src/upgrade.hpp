@@ -97,7 +97,7 @@ inline std::vector<Candidate> upgradePlan(const fs::path&base,const fs::path&log
             auto pos=row.reason.rfind(L" · InstallTracker ");
             if(pos==W::npos)continue;
             W stamp=row.reason.substr(pos+W(L" · InstallTracker ").size());
-            if(!stamp.starts_with(L"0.1 · ")&&!stamp.starts_with(L"0.1.1 · "))continue;
+            if(!stamp.starts_with(L"0.1 · ")&&!stamp.starts_with(L"0.1.1 · ")&&!stamp.starts_with(L"0.2 · "))continue;
             item.label=L"Lịch sử "+stamp+L" · "+leaf(row.name);
             plan.push_back(item);
         }catch(...){/* leave unrecognized databases alone */}

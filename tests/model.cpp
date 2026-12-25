@@ -2,7 +2,75 @@
 #include <cassert>
 #include <iostream>
 using namespace it;
+static void testQueues(){
+    QueueMeter cap{2,64};
+    assert(cap.reserve(32,1)&&!cap.reserve(33,2)&&cap.reserve(32,3)&&!cap.reserve(0,4));
+    assert(cap.peak==2&&cap.peakBytes==64&&cap.first==2&&cap.last==4&&cap.drops==2);
+    cap.clear();assert(cap.peak==2&&cap.drops==2&&cap.reserve(63,6));
+    OrderedEvents q;
+    std::vector<Event> batch{{Start,1,0,0,60},{Start,2,0,0,40},{Start,3,0,0,15}};
+    std::vector<D> delivered;auto read=[&](Event e){delivered.push_back(e.pid);};
+    q.consume(batch,25,35,read);assert(delivered.empty()&&q.meter.items==2);
+    batch={{Start,4,0,0,40},{Start,5,0,0,35},{Start,6,0,0,50}};
+    q.consume(batch,25,40,read);
+    assert((delivered==std::vector<D>{5,2,4})&&q.meter.items==2);
+    batch={{Start,7,0,0,30}};q.consume(batch,25,~U(0),read);
+    assert((delivered==std::vector<D>{5,2,4,7,6,1})&&q.meter.bytes==0&&q.late==1);
+    q.meter={1,4096};
+    batch={{Write,1,0,0,120},{Write,2,0,0,121}};q.consume(batch,25,90,read);
+    assert(q.meter.items==1&&q.meter.drops==1&&q.meter.first==121);
+    batch={{Write,3,0,0,135}};q.consume(batch,25,130,read);
+    assert(q.meter.items==1&&q.meter.drops==1&&delivered.back()==1);
+    q.consume(batch,25,~U(0),read);assert(delivered.back()==3&&!q.meter.items&&!q.meter.bytes);
+
+    OrderedEvents burst;
+    U count=0,sum=0,previous=0;
+    auto check=[&](Event e){assert(e.at>previous);previous=e.at;++count;sum+=e.size;};
+    for(U i=0;i<256;++i){
+        for(U j=1024;j>0;--j)batch.push_back({Write,1234,0,0,i*1024+j,0,6,j,512,L"test.dat"});
+        burst.consume(batch,0,i<12?0:(i-12)*1024,check);
+    }
+    burst.consume(batch,0,~U(0),check);
+    assert(count==262144&&sum==count*512&&burst.meter.peak==13312&&burst.meter.peakBytes<=burst.meter.limit);
+    assert(!burst.late&&!burst.meter.drops&&!burst.meter.items&&!burst.meter.bytes);
+    std::cout<<"T13 stable 262144-event burst, equal timestamps, late arrivals, capacity and recovery passed\n";
+}
+static void testCorrelation(){
+    std::vector<Row> rows;
+    Router r(7,71,[&](Row v){rows.push_back(v);});
+    r.accept({Start,7,0,0,1,71});
+    r.accept({Write,7,0,0,2,0,1,102,8});
+    r.accept({SetValue,7,0,0,3,0,1});
+    r.accept({NewFile,7,0,0,4,0,9,0,0,L"A"});
+    r.accept({Write,7,0,0,5,0,9,102,8});
+    r.accept({Rename,7,0,0,6,0,9,103,0,L"B"});
+    r.accept({Close,7,0,0,7,0,9});
+    r.accept({NewFile,7,0,0,8,0,9,0,0,L"C"});
+    r.accept({End,0,0,0,9,0,0,103});
+    r.accept({Write,7,0,0,10,0,9,104,4096});
+    r.accept({End,0,0,0,11,0,0,104});
+    assert(rows.back().name==L"C"&&rows.back().bytes==4096);
+    // Creation timestamps can coincide. Closing a child must not unmap its parent.
+    r.accept({Start,8,7,0,12,71});
+    r.accept({NewFile,8,0,0,13,0,9,0,0,L"child"});
+    r.accept({Exit,8,0,0,14,71});
+    r.accept({Close,7,0,0,7,0,9});
+    r.accept({Open,7,0,0,6,0,9,0,0,L"old"});
+    r.accept({Write,7,0,0,15,0,9,105,8});
+    r.accept({End,0,0,0,16,0,0,105});
+    assert(rows.back().name==L"C"&&rows.back().bytes==8);
+    r.accept({RegOpen,7,0,0,17,0,9,0,0,L"current"});
+    r.accept({RegClose,7,0,0,16,0,9});
+    r.accept({SetValue,7,0,0,18,0,9});
+    assert(rows.back().name==L"current");
+    r.drain();
+    assert(r.noFile==1&&r.noKey==1&&r.noResult==1&&r.unmatched==3);
+    assert(result(0xc01c0004u).find(L"3223060484")!=W::npos&&result(0xc01c0004u)!=ok);
+    assert(result(0xc0000101u).find(L"chưa trống")!=W::npos);
+    std::cout<<"Split correlation counters and late rename object reuse passed\n";
+}
 int main(){
+    testQueues();testCorrelation();
     std::vector<Row> rows;
     Router r(7,71,[&](Row v){rows.push_back(v);});
     std::vector<Event> events={
@@ -53,6 +121,7 @@ int main(){
     bounded.accept({Start,4,0,0,10,200});
     for(U i=1;i<=Router::cap+1;i++)bounded.accept({Open,4,0,0,10+i,0,i,i,0,L"synthetic"});
     assert(bounded.dropped==1&&bounded.names.size()==Router::cap&&bounded.requests.size()==Router::cap);
+    assert(bounded.fullNames==1&&!bounded.fullRequests&&!bounded.fullKeys);
     bounded.drain();assert(bounded.requests.empty());
     Router browserTest(1,1,[](Row r){assert(r.group==proc);});
     browserTest.accept({Start,1,0,0,1,1,0,0,0,L"browserhost.exe"});

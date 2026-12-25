@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="{A5B02E2D-13AD-4E96-B4EF-4A3140CF529B}" Name="InstallTracker" Language="1033" Version="0.3.0" Manufacturer="InstallTracker Project" UpgradeCode="{91394398-5E4B-49B7-8A76-ABADDB25B1B4}">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of InstallTracker is installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="App.ico" SourceFile="assets\InstallTracker.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="App.ico"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/goupgo/installer-tracer"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="APPLICATIONROOTDIRECTORY" Name="InstallTracker">
+          <Component Id="Observer" Guid="{E7E62412-3AB5-4682-977A-72C89334527E}" Win64="yes">
+            <File Id="AppExe" Source="bin\InstallTracker.exe" KeyPath="yes">
+              <Shortcut Id="StartLink" Directory="ProgramMenuFolder" Name="InstallTracker" Advertise="yes" WorkingDirectory="APPLICATIONROOTDIRECTORY" Icon="App.ico"/>
+            </File>
+          </Component>
+          <Component Id="License" Guid="{55F3C4F2-F6BC-41C1-BAF5-33B1EBB3DCEB}" Win64="yes">
+            <File Id="LicenseText" Source="LICENSE" Name="LICENSE.txt" KeyPath="yes"/>
+          </Component>
+          <Component Id="Readme" Guid="{FD0ABDB9-7956-4361-B747-15A9141645D4}" Win64="yes">
+            <File Id="ReadmeText" Source="setup\Help.txt" Name="Huong-dan.txt" KeyPath="yes"/>
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder"/>
+    </Directory>
+    <Feature Id="Complete" Title="InstallTracker" Level="1">
+      <ComponentRef Id="Observer"/><ComponentRef Id="License"/><ComponentRef Id="Readme"/>
+    </Feature>
+  </Product>
+</Wix>

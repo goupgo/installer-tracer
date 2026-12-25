@@ -10,6 +10,7 @@
 #include <string>
 #include <stdexcept>
 #include <vector>
+#include <tuple>
 #include <utility>
 
 namespace it {
@@ -33,6 +34,57 @@ struct Event {
     U at=0,born=0,object=0,irp=0,size=0;
     W name,detail;
 };
+// Include heap capacity in the queue budget, not just the length of the file name.
+inline U eventCost(const Event&e){return sizeof(e)+(e.name.capacity()+e.detail.capacity())*sizeof(wchar_t);}
+struct QueueMeter {
+    U slots,limit,items=0,bytes=0,peak=0,peakBytes=0,drops=0,first=0,last=0;
+    bool reserve(U size,U at){
+        if(items>=slots||size>limit-bytes){
+            if(!drops||at<first)first=at;
+            last=std::max(last,at);++drops;return false;
+        }
+        ++items;bytes+=size;peak=std::max(peak,items);peakBytes=std::max(peakBytes,bytes);return true;
+    }
+    void release(U size){--items;bytes-=size;}
+    void clear(){items=0;bytes=0;}
+};
+// A sorted tail and a cursor avoid sorting or moving every retained event at
+// each wake. Windows can deliver late records. Merge equal ticks stably.
+struct OrderedEvents {
+    QueueMeter meter{131072,24ull<<20};
+    std::vector<Event> waiting;
+    size_t head=0;
+    U newestSent=0,late=0;
+    static bool earlier(const Event&a,const Event&b){return a.at<b.at;}
+    template<class Sink> void consume(std::vector<Event>&batch,U armed,U watermark,Sink sink){
+        if(!std::is_sorted(batch.begin(),batch.end(),earlier))
+            std::stable_sort(batch.begin(),batch.end(),earlier);
+        size_t next=0;
+        while(next<batch.size()&&batch[next].at<armed)++next;
+        // Drain due records before charging new arrivals against the bound.
+        while(head<waiting.size()||next<batch.size()){
+            bool saved=head<waiting.size()&&(next==batch.size()||waiting[head].at<=batch[next].at);
+            auto &e=saved?waiting[head]:batch[next];
+            if(e.at>watermark)break;
+            if(saved){meter.release(eventCost(e));++head;}else ++next;
+            if(e.at<newestSent)++late;
+            newestSent=std::max(newestSent,e.at);
+            sink(std::move(e));
+        }
+        if(head==waiting.size()){waiting.clear();head=0;}
+        else if(head>=waiting.size()/2||head+meter.items+(batch.size()-next)>meter.slots){
+            waiting.erase(waiting.begin(),waiting.begin()+head);head=0;
+        }
+        size_t split=waiting.size();
+        for(;next<batch.size();++next){
+            Event &e=batch[next];
+            if(meter.reserve(eventCost(e),e.at))waiting.emplace_back(std::move(e));
+        }
+        if(split>head&&split<waiting.size()&&waiting[split].at<waiting[split-1].at)
+            std::inplace_merge(waiting.begin()+head,waiting.begin()+split,waiting.end(),earlier);
+        batch.clear();
+    }
+};
 struct Row {
     W group,action,name,other,result,confidence,reason,actor;
     U at=0,bytes=0,count=1;
@@ -50,7 +102,19 @@ inline const W proc=L"Tiến trình",file=L"Tệp",reg=L"Sổ đăng ký",net=L"
 inline W result(D status){
     if(status==unknown)return unverified;
     if(status==0xc0000022u || status==5)return L"Bị từ chối";
-    return status==0?ok:L"Mã trạng thái "+num(status);
+    if(!status)return ok;
+    W message;
+    switch(status){
+        case 0xc01c0004u:message=L"Không dùng được ghi nhanh, có thể thử lại";break;
+        case 0xc0000101u:message=L"Thư mục chưa trống";break;
+        case 0xc0000034u:message=L"Không tìm thấy tên đối tượng";break;
+        case 0xc000003au:message=L"Không tìm thấy đường dẫn";break;
+        case 0xc0000043u:message=L"Xung đột chia sẻ tệp";break;
+        case 0x104:message=L"Windows cần phân giải lại đường dẫn";break;
+        case 0x103:message=L"Đang chờ xử lý";break;
+        default:return L"Mã trạng thái "+num(status);
+    }
+    return message+L" ("+num(status)+L")";
 }
 inline W msiResult(D code){
     switch(code){
@@ -78,17 +142,22 @@ struct Actor {D pid;U born,at,end=0;int depth=0;bool muted=false;W name;W id()co
 struct Router {
     D root=0; U birth=0;
     std::map<D,Actor> live;
-    std::map<std::pair<U,U>,std::pair<W,U>> names;
+    using ObjectId=std::tuple<D,U,U>; // Process id, creation time, object address
+    using Paths=std::map<ObjectId,std::pair<W,U>>;
+    Paths names,keyNames;
     std::map<U,std::pair<Event,Actor>> requests;
-    std::map<std::pair<U,U>,W> keyNames;
     std::set<W> confirmed;
     U dropped=0,unmatched=0,cut=0;
+    U fullNames=0,fullKeys=0,fullRequests=0;
+    U noFile=0,noKey=0,noResult=0;
+    void missing(U&counter){++counter;++unmatched;}
+    void drop(U&counter){++counter;++dropped;}
     bool found=false;
     std::function<void(Row)> emit;
     static constexpr size_t cap=16384;
     Router(D pid,U time,std::function<void(Row)> fn):root(pid),birth(time),emit(std::move(fn)){}
     void finish(Event e,const Actor&a,D status,U extra){
-        if(e.name.empty()){++unmatched;return;}
+        if(e.name.empty()){missing(noFile);return;}
         W op;
         if(e.k==Open||e.k==NewFile){
             // FILE_CREATED = 2. Opening an existing file is not a mutation.
@@ -107,21 +176,37 @@ struct Router {
         else if(e.k==Rename){
             op=L"Đổi tên";
             if(!e.detail.empty()&&status==0){
-                names[{a.born,e.object}]={e.detail,e.at};
+                auto name=names.find({a.pid,a.born,e.object});
+                // A delayed completion must not rename an object reopened at the same address.
+                if(name!=names.end()&&name->second.second<=e.at)name->second={e.detail,e.at};
                 confirmed.erase(a.id()+L"|"+e.name);
             }
         }else return;
-        if(status==unknown)++unmatched;
+        if(status==unknown)missing(noResult);
         emit({file,op,e.name,e.detail,result(status),status==unknown?unclear:direct,
             e.k==NewFile?L"Sự kiện tạo tệp mới":status==unknown?L"Thiếu kết quả thao tác":L"Ghép yêu cầu và kết quả theo mã thao tác",
             a.id(),e.at,e.k==Write?e.size:0});
+    }
+    void forget(const Actor &a){
+        for(auto paths:{&names,&keyNames}){
+            auto i=paths->lower_bound({a.pid,a.born,0});
+            while(i!=paths->end()&&std::get<0>(i->first)==a.pid&&std::get<1>(i->first)==a.born)i=paths->erase(i);
+        }
+    }
+    bool remember(Paths&paths,const Actor&a,const Event&e,U&overflow){
+        auto prior=paths.find({a.pid,a.born,e.object});
+        if(prior!=paths.end()){
+            if(prior->second.second<=e.at)prior->second={e.name,e.at};
+        }else if(paths.size()>=cap){drop(overflow);return false;}
+        else paths[{a.pid,a.born,e.object}]={e.name,e.at};
+        return true;
     }
     void accept(Event e){
         auto it=live.find(e.pid);
         if(e.k==Start){
             if(it!=live.end()){
                 if(it->second.at>=e.at || it->second.born==e.born)return;
-                live.erase(it); // PID reused, old process is no longer a parent
+                forget(it->second);live.erase(it); // PID reused, old process is no longer a parent
             }
             bool main=e.pid==root && e.born==birth && birth!=0;
             auto parent=live.find(e.parent);
@@ -146,24 +231,27 @@ struct Router {
         auto &a=it->second;
         if(e.k==Exit){
             if(a.born!=e.born)return;
-            for(auto i=names.lower_bound({a.born,0});i!=names.end()&&i->first.first==a.born;)i=names.erase(i);
-            for(auto i=keyNames.lower_bound({a.born,0});i!=keyNames.end()&&i->first.first==a.born;)i=keyNames.erase(i);
+            forget(a);
             a.end=e.at;
             emit({proc,L"Thoát",a.name,L"",num(e.status),direct,L"Mã thoát của tiến trình",a.id(),e.at});
             return;
         }
         if(a.muted)return;
-        if(e.k==RegClose){keyNames.erase({a.born,e.object});return;}
+        if(e.k==RegClose||e.k==Close){
+            auto &paths=e.k==RegClose?keyNames:names;
+            auto old=paths.find({a.pid,a.born,e.object});
+            if(old!=paths.end()&&old->second.second<=e.at)paths.erase(old);
+            return;
+        }
         if(e.k==RegOpen||e.k==AddKey){
             if(e.name.empty()&&e.irp){
-                auto base=keyNames.find({a.born,e.irp});
-                if(base!=keyNames.end())e.name=base->second;
+                auto base=keyNames.find({a.pid,a.born,e.irp});
+                if(base!=keyNames.end()&&base->second.second<=e.at)e.name=base->second.first;
             }
             if(!e.name.empty()&&!e.detail.empty()&&e.detail.front()!=L'\\')e.name+=L"\\";
             e.name+=e.detail;e.detail.clear();
             if(e.status==0&&e.object&&!e.name.empty()){
-                if(keyNames.size()<cap)keyNames[{a.born,e.object}]=e.name;
-                else ++dropped;
+                remember(keyNames,a,e,fullKeys);
             }
             if(e.k==RegOpen){
                 if(e.status==0xc0000022u)emit({reg,L"Mở khóa",e.name,L"",result(e.status),direct,L"Yêu cầu mở khóa bị từ chối",a.id(),e.at});
@@ -172,9 +260,9 @@ struct Router {
         }
         if(e.k>=SetValue && e.k<=DelKey){
             if(e.name.empty()){
-                auto key=keyNames.find({a.born,e.object});
-                if(key!=keyNames.end())e.name=key->second;
-                else {++unmatched;e.name=L"(không xác định được khóa)";}
+                auto key=keyNames.find({a.pid,a.born,e.object});
+                if(key!=keyNames.end()&&key->second.second<=e.at)e.name=key->second.first;
+                else {missing(noKey);e.name=L"(không xác định được khóa)";}
             }
             W op=e.k==SetValue?L"Đặt giá trị":e.k==DelValue?L"Xóa giá trị":e.k==AddKey?L"Tạo khóa":L"Xóa khóa";
             if(e.k==AddKey && e.status==0 && e.size!=1)return;
@@ -182,25 +270,24 @@ struct Router {
                 L"Kết quả sự kiện Windows, không lưu nội dung giá trị",a.id(),e.at});
         }else if(e.k>=Send){
             emit({net,e.k==Send?L"Gửi":e.k==Receive?L"Nhận":L"Kết nối",e.name,e.detail,L"Đã quan sát",direct,L"Mã tiến trình trong dữ liệu mạng",a.id(),e.at,e.size});
-        }else if(e.k==Close){names.erase({a.born,e.object});}
-        else{
+        }else{
             if(e.k==Open || e.k==NewFile){
-                if(names.size()>=cap){++dropped;return;}
-                names[{a.born,e.object}]={e.name,e.at};
-                if(e.k==NewFile){finish(e,a,0,2);return;}
+                if(!remember(names,a,e,fullNames))return;
+                if(e.k==NewFile){finish(std::move(e),a,0,2);return;}
             }else{
-                auto n=names.find({a.born,e.object});
+                auto n=names.find({a.pid,a.born,e.object});
                 if(n!=names.end() && n->second.second<=e.at){
                     if(e.k==Rename && !e.name.empty())e.detail=e.name;
                     e.name=n->second.first;
-                }else if(e.name.empty()){++unmatched;return;}
+                }else if(e.name.empty()){missing(noFile);return;}
             }
             if(e.irp==0){finish(e,a,unknown,0);return;}
-            if(requests.size()>=cap){++dropped;return;}
             auto old=requests.find(e.irp);
+            if(requests.size()>=cap&&old==requests.end()){drop(fullRequests);return;}
             if(old!=requests.end()){
                 auto &prev=old->second.first;
-                if(prev.k==e.k && (e.k==Rename || e.k==Remove)){
+                if(prev.k==e.k && (e.k==Rename || e.k==Remove)&&old->second.second.born==a.born&&
+                   old->second.second.pid==a.pid&&prev.object==e.object){
                     if(!e.detail.empty())prev.detail=e.detail;
                     return;
                 }
