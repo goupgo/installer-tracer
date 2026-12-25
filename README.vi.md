@@ -1,14 +1,22 @@
 # InstallTracker
 
-[English](README.md) · [InstallTracker 0.1.1 và Discord](docs/discord.md) · [Kết quả T01–T23 của bản 0.1](docs/validation.md) · [Thiết kế và giới hạn](docs/design.md) · [Giấy phép](LICENSE)
+[English](README.md) · [Nâng cấp 0.2](docs/upgrade.md) · [InstallTracker 0.1.1 và Discord](docs/discord.md) · [Kết quả T01–T23 của bản 0.1](docs/validation.md) · [Thiết kế và giới hạn](docs/design.md) · [Giấy phép](LICENSE)
 
 **Bản thử nghiệm cho máy ảo Windows x64.** Chương trình chưa ký số. Các bài thử tự động chạy trên Windows Server. Chưa xác minh đầy đủ thao tác chuột phải và hộp thoại nâng quyền trên Windows 11. Ca kiểm tra lần ghi sổ đăng ký bị từ chối vẫn lỗi.
 
 ## Theo dõi một lần cài
 
-**Nếu đang dùng bản 0.1**, hãy lưu phiên đang ghi, đóng cửa sổ cũ và giải nén bản 0.1.1 vào thư mục riêng. Mở bản mới và bấm **Thêm menu** một lần để lệnh chuột phải trỏ đến đúng tệp mới. Thao tác này giữ nguyên lịch sử cài đặt.
+### Nâng cấp riêng InstallTracker lên 0.2
 
-**Cách thử mà chưa cài phần mềm** — Để cửa sổ 0.1.1 mở, bấm chuột phải vào bộ cài và chọn **Cài đặt và theo dõi**. Đợi thông tin tệp hiện ra và hai nút chạy sáng lên. Bấm **Hủy** để dừng ở đây. Khi chương trình đang bận hoặc đang ghi, lệnh chỉ đưa cửa sổ lên trước và giữ nguyên phiên hiện tại.
+1. Giữ gói ZIP cũ, lưu phiên đang ghi, đóng bản 0.1 hoặc 0.1.1. Giải nén 0.2 vào **thư mục mới**. Kiểm tra mã SHA-256 rồi mở InstallTracker.exe bằng quyền thông thường.
+2. Nếu lệnh chuột phải đang trỏ đến một bản cũ đã nhận diện, chương trình hỏi có xem các lựa chọn hay không. Nếu chưa có lệnh đó, bấm **Nâng cấp 0.2…** rồi chọn **Có** và trỏ đến thư mục cũ. Chọn **Không** để chỉ quản lý lịch sử cũ trong thư mục lưu hiện tại.
+3. **Bỏ trống để giữ.** Nếu chỉ muốn dùng bản mới với toàn bộ lịch sử, chỉ đánh dấu **Chuyển menu** khi có mục này. Nếu trước đây chưa đăng ký, có thể chọn **Thêm menu** ở cửa sổ chính sau khi nâng cấp.
+4. Muốn bỏ bản cũ, đánh dấu các tệp chương trình cũ và **Xóa nếu trống** nếu có. Mỗi dòng lịch sử là một phiên riêng. Xóa lịch sử sẽ mất khả năng quét lại phiên đó nếu không có bản sao. Báo cáo xuất và phần mềm đã theo dõi được giữ nguyên.
+5. Để bật **Sao lưu**, chọn **Xem trước…**, đọc từng đường dẫn rồi xác nhận. Công cụ xử lý từng mục, tối đa 12 mục một lần. Khi bỏ sao lưu, việc xóa là vĩnh viễn và không qua Thùng rác. **Giữ nguyên** đóng cửa sổ mà không thay đổi gì.
+
+**Khôi phục.** Mỗi lần sao lưu tạo một thư mục riêng trong `%LOCALAPPDATA%\InstallTracker\Backup-…`. Để mở lại lịch sử, bấm **Lịch sử…** và chọn tệp .itdb trong bản sao. Để dùng lại bản cũ, đóng bản hiện tại, giải nén gói ZIP cũ vào thư mục riêng và bấm **Thêm menu** từ bản đó nếu cần. Bản sao vẫn chiếm dung lượng cho đến khi bạn tự dọn. Chỉ xóa bản sao sau khi kiểm tra bản mới và dữ liệu cần giữ.
+
+**Cách thử mà chưa cài phần mềm** — Để cửa sổ 0.2 mở, bấm chuột phải vào bộ cài và chọn **Cài đặt và theo dõi**. Đợi thông tin tệp hiện ra và hai nút chạy sáng lên. Bấm **Hủy** để dừng ở đây. Khi chương trình đang bận hoặc đang ghi, lệnh chỉ đưa cửa sổ lên trước và giữ nguyên phiên hiện tại.
 
 ### Bắt đầu phiên
 

@@ -1,6 +1,6 @@
 # InstallTracker
 
-[Tiếng Việt](README.vi.md) · [Discord and Explorer check](docs/discord.md) · [0.1 test evidence](docs/validation.md) · [Implementation](docs/design.md) · [Apache-2.0](LICENSE)
+[Tiếng Việt](README.vi.md) · [0.2 upgrade](docs/upgrade.md) · [Discord and Explorer check](docs/discord.md) · [0.1 test evidence](docs/validation.md) · [Implementation](docs/design.md) · [Apache-2.0](LICENSE)
 
 An on-demand Windows x64 installation observer with a Vietnamese desktop interface. Open an EXE or MSI in the app or register an optional per-user Explorer command. Review the file and choose whether to record. After the capture you can inspect the evidence, reopen local history, rescan known objects, or export offline reports.
 

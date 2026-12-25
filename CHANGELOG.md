@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased · 0.2 evaluation
+
+- Review previous InstallTracker packages and individually selected historical sessions. Keep everything by default. Verify backups before removal and leave unrelated files alone.
+- Offer migration of the existing Explorer command when opening the new portable copy. No network updater or background service.
+
 ## Unreleased · 0.1.1 evaluation
 
 - Forward a local EXE or MSI selection to the idle desktop instance. The user still chooses whether to run the file. A busy recorder keeps its current target.
