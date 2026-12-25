@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased · 0.3 evaluation
+
+- Add a per-machine x64 installer, a normal-user desktop and a separate elevated collector. Keep the portable package.
+- Organize the Vietnamese desktop into four pages with a new application icon, a recent-session list, remembered storage, keyboard shortcuts and explicit repair for stale archive-based Explorer registrations.
+- Separate intake, ordered correlation, batch transmission and checkpoint writes. Report dropped work and missing evidence separately. Preserve numeric diagnostics in redacted reports.
+- Read scheduled tasks through Task Scheduler with deadlines and explicit partial coverage.
+- Offer optional review of verified 0.2 copies alongside 0.1 and 0.1.1. Add experimental one-folder-at-a-time relocation and restoration for Discord on fixed NTFS volumes, retaining backups.
+- Preserve the failing blocked registry write test and report the limitation in the application. See [the Windows verification record](docs/validation-03.md).
+
+
 ## Unreleased · 0.2 evaluation
 
 - Review previous InstallTracker packages and individually selected historical sessions. Keep everything by default. Verify backups before removal and leave unrelated files alone.

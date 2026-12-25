@@ -1,6 +1,6 @@
 # Đọc kết quả theo dõi trong bản 0.3
 
-Trong lịch sử phiên, chọn nhóm **Phiên** và xem từng dòng **Chất lượng**, **Hàng đợi** và **Đối chiếu sự kiện**. Chọn nhóm **Cấu hình** để xem dòng **Tác vụ theo lịch**. Lịch sử của phiên bản cũ có thể chỉ có số tổng. Phần mềm không thể suy ngược nguyên nhân chính xác nếu phiên cũ không lưu chi tiết.
+Trong lịch sử phiên, chọn nhóm **Phiên** và xem từng dòng **Chất lượng**, **Hàng đợi** và **Đối chiếu sự kiện**. Dòng **Đường dẫn** phân loại thao tác bị thiếu tên và cho biết số lần bộ ghi tìm được tên bổ sung theo mã tệp. Chọn nhóm **Cấu hình** để xem dòng **Tác vụ theo lịch**. Lịch sử của phiên bản cũ có thể chỉ có số tổng. Phần mềm không thể suy ngược nguyên nhân chính xác nếu phiên cũ không lưu chi tiết.
 
 ## Vì sao một phiên ngắn vẫn có thể mất dữ liệu?
 
@@ -30,11 +30,13 @@ Khi thử, đóng các ứng dụng đang chép nhiều tệp nếu thuận ti�
 | --- | ---: | ---: |
 | Hàng nhận | 65.536 sự kiện | 12 MiB |
 | Hàng chờ sắp thứ tự | 131.072 sự kiện | 24 MiB |
-| Mỗi bảng tên tệp, tên khóa, yêu cầu | 16.384 mục | Giới hạn theo số mục |
+| Mỗi bảng tên tệp, mã tệp, tên khóa, yêu cầu | 16.384 mục | Giới hạn theo số mục |
 | Hàng chờ gửi | 1.024 lô | 4 MiB |
 | Dòng giữ trong khi theo dõi | 60.000 dòng | 48 MiB |
 
 Một MiB bằng 1.048.576 byte. Các ngưỡng áp dụng riêng từng khâu. Ước tính trên chưa tính toàn bộ bộ nhớ của tiến trình, vùng giữ lô đang xử lý, bộ đệm của Windows và dữ liệu đối chiếu sau phiên. Khi một hàng đầy, bộ ghi đếm lượt bỏ qua rồi tiếp tục thu nhận. Việc theo dõi không điều khiển tốc độ tải hoặc tạm ngưng bộ cài.
+
+Khi thiếu đường dẫn của một lần ghi, bộ ghi thử ghép thêm theo mã tệp và thời điểm tạo của cùng tiến trình. Lệnh xóa tên, đổi tên và thay đổi liên kết có thể làm mất hiệu lực của ánh xạ. Mã tệp chỉ có giá trị tạm thời. Kết quả bổ sung mang nhãn **Có liên kết** khi có mã kết quả và được loại khỏi tổng dung lượng đã xác nhận. Nếu thiếu căn cứ, bộ ghi giữ số lượt chưa ghép. Tên của tiến trình ngoài phạm vi không được dùng để hoàn thiện đường dẫn.
 
 ## Kiểm tra lặp lại
 

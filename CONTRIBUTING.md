@@ -1,10 +1,15 @@
 # Contributing
 
-Use a separate branch and a disposable Windows VM. Build from a clean tree with the Desktop C++ workload, an x64 and x86 compiler, the Windows SDK and PowerShell 7. The app links the C++ runtime statically. The tests use the Windows Installer and ETW administration APIs. Use synthetic data only.
+Use a separate branch and a disposable Windows VM. Build from a clean tree with the Desktop C++ workload, an x64 and x86 compiler, the Windows SDK and PowerShell 7. Use WiX Toolset 3.14 for the optional -Package build. The app links the C++ runtime statically. The tests use the Windows Installer and ETW administration APIs. Use synthetic data only.
 
 ```powershell
 ./build.ps1
 ./bin/model.exe
+./bin/upgrade.exe
+./bin/privilege.exe
+./bin/relocate.exe
+./bin/capture.exe
+./tests/render.ps1
 ./bin/desktop.exe
 ./bin/windows.exe msi
 ./bin/windows.exe chain
