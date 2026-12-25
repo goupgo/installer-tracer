@@ -65,7 +65,7 @@ inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,con
     Database db(report.path,true);
     auto &rows=report.rows;
     rows.push_back({L"Phiên",L"Tệp đã chọn",input.path,input.hash,input.sign,unclear,
-        input.publisher+L" · "+version()+L" · InstallTracker 0.1 · "+now(),L"",0,input.size});
+        input.publisher+L" · "+version()+L" · InstallTracker 0.1.1 · "+now(),L"",0,input.size});
     db.save(rows,0);size_t saved=rows.size();
     ctl.say(L"Đang đọc cấu hình ban đầu…");
     std::map<W,Observation> initial;

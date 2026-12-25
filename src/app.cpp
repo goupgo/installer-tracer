@@ -78,7 +78,7 @@ struct App {
     void init(){
         dpi=GetDpiForWindow(window);font=type(15,400);bold=type(15,600);title=type(27,650);
         make(header,L"STATIC",L"InstallTracker",SS_NOPREFIX,title);
-        make(sub,L"STATIC",L"Theo dõi cài đặt trên Windows    /    Bản thử nghiệm 0.1",SS_NOPREFIX,bold);
+        make(sub,L"STATIC",L"Theo dõi cài đặt trên Windows    /    Bản thử nghiệm 0.1.1",SS_NOPREFIX,bold);
         make(location,L"STATIC",L"",SS_PATHELLIPSIS|SS_NOPREFIX);
         make(status,L"EDIT",L"",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_TABSTOP);
         make(detail,L"EDIT",L"",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_TABSTOP|WS_BORDER);
@@ -270,6 +270,38 @@ struct App {
         DeleteObject(background);
     }
 };
+// Forward only a file selection. No execution, elevation or monitoring is
+// reachable from this message. WM_COPYDATA is not an authentication boundary.
+constexpr ULONG_PTR selectFileId=0x49545331;
+inline bool sameProgram(HWND w){
+    DWORD pid=0;
+    return w&&GetWindowThreadProcessId(w,&pid)&&pid!=GetCurrentProcessId()&&peer(pid);
+}
+inline bool forwardSelection(HWND old,const W&path){
+    if(!sameProgram(old)||path.empty()||path.size()>=32768)return false;
+    HWND sender=CreateWindowExW(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,GetModuleHandleW(nullptr),nullptr);
+    if(!sender)return false;
+    COPYDATASTRUCT data{selectFileId,DWORD((path.size()+1)*sizeof(wchar_t)),const_cast<wchar_t*>(path.c_str())};
+    DWORD_PTR result=0;
+    auto delivered=SendMessageTimeoutW(old,WM_COPYDATA,(WPARAM)sender,(LPARAM)&data,
+        SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT,3000,&result);
+    DestroyWindow(sender);
+    return delivered&&result!=0;
+}
+inline bool receiveSelection(App&app,HWND sender,const COPYDATASTRUCT*data){
+    if(!data||data->dwData!=selectFileId||!data->lpData||data->cbData<4||
+       data->cbData>65536||data->cbData%sizeof(wchar_t)||!sameProgram(sender))return false;
+    if(app.recording||app.ctl.busy)return true; // keep current work and focus only
+    if(!IsWindowEnabled(app.window))return false;
+    W path(static_cast<const wchar_t*>(data->lpData),data->cbData/sizeof(wchar_t));
+    if(path.back()!=0)return false;
+    path.pop_back();
+    if(path.find(L'\0')!=W::npos||!plain(path))return false;
+    auto ext=lower(fs::path(path).extension().wstring());
+    if(ext!=L".exe"&&ext!=L".msi")return false;
+    app.select(path);
+    return true;
+}
 static LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM w,LPARAM l){
     auto app=(App*)GetWindowLongPtrW(h,GWLP_USERDATA);
     try{
@@ -279,6 +311,9 @@ static LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM w,LPARAM l){
         }
         if(!app)return DefWindowProcW(h,msg,w,l);
         switch(msg){
+            case WM_COPYDATA:
+                try{return receiveSelection(*app,(HWND)w,reinterpret_cast<const COPYDATASTRUCT*>(l));}
+                catch(...){return FALSE;}
             case WM_GETMINMAXINFO:((MINMAXINFO*)l)->ptMinTrackSize={app->px(1150),app->px(660)};return 0;
             case WM_SIZE:if(w!=SIZE_MINIMIZED&&app->c[table])app->layout();return 0;
             case WM_COMMAND:app->command(LOWORD(w),HIWORD(w));return 0;
@@ -312,7 +347,22 @@ inline int ui(int argc,wchar_t**argv){
     if(IsUserAnAdmin()){tell(nullptr,L"Hãy mở InstallTracker ở quyền người dùng thông thường. Chỉ bộ ghi cần quyền quản trị.",MB_ICONWARNING);return 3;}
     Handle mutex(CreateMutexW(nullptr,FALSE,(L"Local\\InstallTracker."+userSid()).c_str()));
     if(!mutex||GetLastError()==ERROR_ALREADY_EXISTS){
-        HWND old=FindWindowW(cls,nullptr);if(old){ShowWindow(old,SW_RESTORE);SetForegroundWindow(old);}return 4;
+        HWND old=nullptr;
+        for(int i=0;i<40&&!old;i++){
+            old=FindWindowW(cls,nullptr);
+            if(!old)Sleep(25);
+        }
+        if(!sameProgram(old)){
+            tell(nullptr,L"Hãy đóng phiên bản đang mở rồi thử lại bằng cùng một bản InstallTracker.",MB_ICONWARNING);
+            return 4;
+        }
+        if(IsIconic(old))ShowWindowAsync(old,SW_RESTORE);
+        SetForegroundWindow(old);
+        if(argc==2&&!forwardSelection(old,fs::absolute(argv[1]).wstring())){
+            tell(nullptr,L"Chưa chuyển được đường dẫn. Hãy dùng Chọn tệp trong cửa sổ đang mở.",MB_ICONWARNING);
+            return 4;
+        }
+        return 0;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
     INITCOMMONCONTROLSEX ic{sizeof(ic),ICC_LISTVIEW_CLASSES|ICC_STANDARD_CLASSES};InitCommonControlsEx(&ic);
