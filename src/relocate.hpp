@@ -48,7 +48,7 @@ inline void junction(const fs::path&link,const fs::path&to){
         require(fs::equivalent(link,to),L"Không xác minh được điểm nối.");
     }catch(...){RemoveDirectoryW(link.c_str());throw;}
 }
-inline bool linked(const fs::path&src){
+inline bool hasDirectoryJunction(const fs::path&src){
     WIN32_FIND_DATAW data{};HANDLE h=FindFirstFileW(src.c_str(),&data);
     if(h==INVALID_HANDLE_VALUE)return false;
     FindClose(h);return (data.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)&&data.dwReserved0==IO_REPARSE_TAG_MOUNT_POINT;
@@ -98,7 +98,7 @@ struct Plan {
     bool undo=false;
 };
 inline Plan plan(const fs::path&src,const fs::path&parent,const W&tag){
-    Plan p;p.src=src;p.undo=linked(src);
+    Plan p;p.src=src;p.undo=hasDirectoryJunction(src);
     require(suitable(src)&&plain(src.parent_path().wstring())&&fs::is_directory(src),L"Không có thư mục Discord hợp lệ trên ổ NTFS.");
     p.id=directoryId(src,true);require(!p.id.empty(),L"Không nhận diện được thư mục Discord.");
     p.origin=p.undo?actual(src):src;
@@ -147,15 +147,15 @@ inline void execute(const Plan&p,const Progress&progress={}){
         try{
             require(directoryId(p.saved,true)==p.id&&directoryId(p.stage,true)==staged&&
                 MoveFileW(p.stage.c_str(),p.src.c_str())!=0,L"Không kích hoạt được đích mới.");
-            require(directoryId(p.src,true)==staged&&linked(p.src)!=p.undo&&
+            require(directoryId(p.src,true)==staged&&hasDirectoryJunction(p.src)!=p.undo&&
                 (p.undo||fs::equivalent(p.src,p.dest)),L"Không xác minh được vị trí sau khi chuyển.");
         }catch(...){
             if(directoryId(p.src,true)==staged)MoveFileW(p.src.c_str(),p.stage.c_str());
             if(!MoveFileW(p.saved.c_str(),p.src.c_str()))throw Problem{L"Không thể tự khôi phục tên. Đóng Discord và kiểm tra "+p.saved.wstring()+L" trước khi mở lại."};
             throw;
         }
-        if(p.undo&&linked(p.saved)&&directoryId(p.saved,true)==p.id)RemoveDirectoryW(p.saved.c_str());
-    }catch(...){if(!p.undo&&linked(p.stage)&&directoryId(p.stage,true)==staged)RemoveDirectoryW(p.stage.c_str());throw;}
+        if(p.undo&&hasDirectoryJunction(p.saved)&&directoryId(p.saved,true)==p.id)RemoveDirectoryW(p.saved.c_str());
+    }catch(...){if(!p.undo&&hasDirectoryJunction(p.stage)&&directoryId(p.stage,true)==staged)RemoveDirectoryW(p.stage.c_str());throw;}
 }
 }
 namespace it {
@@ -163,14 +163,23 @@ inline void relocate(HWND owner){
     using namespace migration;
     fs::path attempted;
     try{
-        int which=MessageBoxW(owner,L"Thoát Discord và bộ cập nhật trước khi tiếp tục.\r\n\r\nCó  ·  Chương trình và bộ cập nhật (Local)\r\nKhông  ·  Dữ liệu tài khoản và bộ nhớ đệm (Roaming)\r\nHủy  ·  Giữ nguyên\r\n\r\nMỗi lần xử lý một thư mục. Chọn lại thư mục đã chuyển để đưa dữ liệu mới nhất về ổ gốc.",
-          L"Vị trí Discord  ·  Thử nghiệm",MB_YESNOCANCEL|MB_ICONQUESTION|MB_DEFBUTTON3);
-        if(which!=IDYES&&which!=IDNO)return;
+        TASKDIALOG_BUTTON choices[]={
+            {101,L"Chương trình và bộ cập nhật\\n%LocalAppData%\\\\Discord"},
+            {102,L"Dữ liệu tài khoản và bộ nhớ đệm\\n%AppData%\\\\discord"}
+        };
+        TASKDIALOGCONFIG t{sizeof(t)};
+        t.hwndParent=owner;t.dwFlags=TDF_USE_COMMAND_LINKS|TDF_ALLOW_DIALOG_CANCELLATION;
+        t.pszWindowTitle=L"InstallTracker  ·  Thử nghiệm";t.pszMainInstruction=L"Chọn phần Discord cần chuyển";
+        t.pszContent=L"Thoát Discord từ khay hệ thống và chờ cập nhật kết thúc. Chọn lại phần đã chuyển để chép dữ liệu mới nhất về vị trí ban đầu.";
+        t.dwCommonButtons=TDCBF_CANCEL_BUTTON;t.pButtons=choices;t.cButtons=2;t.nDefaultButton=IDCANCEL;
+        int which=0;
+        require(SUCCEEDED(TaskDialogIndirect(&t,&which,nullptr,nullptr)),L"Không mở được hộp chọn thư mục.");
+        if(which!=101&&which!=102)return;
         offline();
-        bool local=which==IDYES;
+        bool local=which==101;
         auto src=known(local?FOLDERID_LocalAppData:FOLDERID_RoamingAppData)/(local?L"Discord":L"discord");
         fs::path parent;
-        if(!linked(src)){
+        if(!hasDirectoryJunction(src)){
             parent=dialog(owner,true);if(parent.empty())return;
             require(!contains(known(FOLDERID_LocalAppData)/L"Discord",parent)&&!contains(known(FOLDERID_RoamingAppData)/L"discord",parent),
                     L"Chọn đích bên ngoài cả hai thư mục Discord.");

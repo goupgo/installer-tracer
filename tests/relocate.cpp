@@ -18,10 +18,10 @@ int wmain(){
         std::ofstream(src/L"Tệp (1)")<<"initial";
         W tag=L"Discord-Application";
         auto p=plan(src,other,tag);
-        execute(p);insist(linked(src)&&fs::equivalent(src,p.dest)&&fs::is_directory(p.saved/L"Trống"));
+        execute(p);insist(hasDirectoryJunction(src)&&fs::equivalent(src,p.dest)&&fs::is_directory(p.saved/L"Trống"));
         std::ofstream(src/L"Tệp (1)")<<"new content";
         auto back=plan(src,{},tag);
-        insist(back.undo);execute(back);insist(!linked(src)&&fs::file_size(src/L"Tệp (1)")==11&&fs::file_size(p.saved/L"Tệp (1)")==7);
+        insist(back.undo);execute(back);insist(!hasDirectoryJunction(src)&&fs::file_size(src/L"Tệp (1)")==11&&fs::file_size(p.saved/L"Tệp (1)")==7);
         bool refused=false;
         try{plan(src,other,tag);}catch(const Problem&){refused=true;}
         insist(refused);
@@ -31,7 +31,7 @@ int wmain(){
         insist(refused);fs::remove(src/L"Link");
         auto trial=plan(src,other,L"Discord-UserData");refused=false;
         try{execute(trial,[](const W&,U){throw Problem{L"cancel"};});}catch(const Problem&){refused=true;}
-        insist(refused&&!linked(src)&&fs::file_size(src/L"Tệp (1)")==11);
+        insist(refused&&!hasDirectoryJunction(src)&&fs::file_size(src/L"Tệp (1)")==11);
         std::cout<<"MOVE crossDrive="<<(other.root_path()!=base.root_path())<<" preserve=1 restoreLatest=1 rejectCollision=1 hardLink=1 cancel=1"<<std::endl;
         fs::remove_all(other);fs::remove_all(base);return 0;
     }catch(const Problem&e){std::cerr<<"MOVE issue "<<utf8(e.message)<<" error="<<GetLastError()<<std::endl;return 1;}

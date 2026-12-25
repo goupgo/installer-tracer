@@ -116,6 +116,14 @@ int main(){
     assert(share.document.find(L"ID-1")!=W::npos&&local.page.find(L"<script>")==W::npos);
     assert(local.document.find(L"\"before\":5242880")!=W::npos);
     for(auto s:{L"=x",L"+x",L"-x",L"@x",L"\tx",L"\nx",L" \t=x"})assert(csv(s)[1]==L'\'');
+    Row counters{L"Phiên",L"Bộ đếm",L"private",L"",L"",unclear,L"1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22"};
+    Export limitedShare({counters},true,true);
+    assert(limitedShare.document.find(counters.reason)!=W::npos&&limitedShare.document.find(L"private")==W::npos);
+    assert(limitedShare.page.find(L"tên khóa 8")!=W::npos&&limitedShare.page.find(L"Đến trễ 13")!=W::npos);
+    for(W suffix:{L" 23",L"\\secret",L"123456789012345678901",L" <script>"}){
+        auto bad=counters;bad.reason+=suffix;assert(readMetrics(bad).empty()&&Aliases().hide(bad).reason.empty());
+    }
+    counters.action=L"Tệp đã chọn";assert(Aliases().hide(counters).reason.empty());
     std::cout<<"T14 export and privacy cases passed\n";
     Router bounded(4,200,[](Row){});
     bounded.accept({Start,4,0,0,10,200});
