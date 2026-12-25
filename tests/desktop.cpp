@@ -45,6 +45,12 @@ int wmain(int argc,wchar_t**argv){
         reconcile(sample);auto totals=volumes(sample);
         requireTest(totals.size()==1&&totals.begin()->second.delta==5,"volume");
         std::cout<<"T08 hard links, T10 locked selection, T19 self by alias passed\n";
+        fs::resize_file(data,5u<<20);
+        std::map<W,Observation> before{{lower(data.wstring()),observe(data.wstring())}};
+        fs::resize_file(data,8u<<20);
+        std::vector<Row> growing={{file,L"Ghi",data.wstring(),L"",ok,direct}};
+        reconcile(growing,before);requireTest(volumes(growing).begin()->second.delta==3u<<20,"5 to 8 MiB");
+        std::cout<<"T08 5 to 8 MiB real file delta 3 MiB passed\n";
         testMenu();testUI();
         Control ctl;Report report;
         std::jthread stopper([&](std::stop_token end){

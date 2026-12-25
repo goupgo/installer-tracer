@@ -118,7 +118,7 @@ inline Observation observe(const W&path){
     if(i.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)return {L"Thư mục",identity(h.h)};
     return {L"Còn tồn tại",identity(h.h),(std::int64_t(i.nFileSizeHigh)<<32)|i.nFileSizeLow,(U(i.ftLastWriteTime.dwHighDateTime)<<32)|i.ftLastWriteTime.dwLowDateTime};
 }
-inline void reconcile(std::vector<Row>&rows){
+inline void reconcile(std::vector<Row>&rows,const std::map<W,Observation>&initial={}){
     std::set<W> created;
     std::map<W,W> redirects;
     std::map<W,Observation> cache;
@@ -138,7 +138,9 @@ inline void reconcile(std::vector<Row>&rows){
         if(!cache.count(path))cache[path]=observe(path);
         const auto &o=cache.at(path);r.after=o.size;r.state=o.state;
         r.identity=o.id.empty()?path:o.id;
-        if(created.count(path))r.before=0;
+        auto prior=initial.find(lower(r.name));
+        if(prior!=initial.end()&&prior->second.size>=0&&prior->second.id==o.id)r.before=prior->second.size;
+        else if(created.count(path))r.before=0;
     }
 }
 }

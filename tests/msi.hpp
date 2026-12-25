@@ -5,7 +5,7 @@ namespace it::testing {
 inline void check(UINT code,const char*op){
     if(code!=ERROR_SUCCESS)throw std::runtime_error(std::string(op)+" "+std::to_string(code));
 }
-inline void buildMsi(const fs::path&path,const W&key,const W&product){
+inline void buildMsi(const fs::path&path,const W&key,const W&product,const W&common=L""){
     MsiHandle db;
     check(MsiOpenDatabaseW(path.c_str(),MSIDBOPEN_CREATE,&db.h),"MsiOpenDatabase");
     auto run=[&](const W&sql){
@@ -27,7 +27,9 @@ inline void buildMsi(const fs::path&path,const W&key,const W&product){
     run(L"CREATE TABLE `Component` (`Component` CHAR(72) NOT NULL, `ComponentId` CHAR(38), `Directory_` CHAR(72) NOT NULL, `Attributes` SHORT NOT NULL, `Condition` CHAR(255), `KeyPath` CHAR(72) PRIMARY KEY `Component`)");
     run(L"CREATE TABLE `FeatureComponents` (`Feature_` CHAR(38) NOT NULL, `Component_` CHAR(72) NOT NULL PRIMARY KEY `Feature_`,`Component_`)");
     for(W id:{L"Payload",L"Setting"}){
-        run(L"INSERT INTO `Component` (`Component`,`ComponentId`,`Directory_`,`Attributes`,`KeyPath`) VALUES ('"+id+L"','{"+guid()+L"}','APP',"+(id==L"Payload"?L"0":L"4")+L",'"+id+L"')");
+        W component=(id==L"Payload"&&!common.empty())?common:guid();
+        CharUpperBuffW(component.data(),DWORD(component.size()));
+        run(L"INSERT INTO `Component` (`Component`,`ComponentId`,`Directory_`,`Attributes`,`KeyPath`) VALUES ('"+id+L"','{"+component+L"}','APP',"+(id==L"Payload"?L"0":L"4")+L",'"+id+L"')");
         run(L"INSERT INTO `FeatureComponents` (`Feature_`,`Component_`) VALUES ('Test','"+id+L"')");
     }
     run(L"CREATE TABLE `File` (`File` CHAR(72) NOT NULL, `Component_` CHAR(72) NOT NULL, `FileName` CHAR(255) NOT NULL LOCALIZABLE, `FileSize` LONG NOT NULL, `Version` CHAR(72), `Language` CHAR(20), `Attributes` SHORT, `Sequence` SHORT NOT NULL PRIMARY KEY `File`)");
@@ -54,6 +56,37 @@ inline void buildMsi(const fs::path&path,const W&key,const W&product){
     check(MsiSummaryInfoSetPropertyW(summary.h,14,VT_I4,200,nullptr,nullptr),"MSI version");
     check(MsiSummaryInfoSetPropertyW(summary.h,15,VT_I4,0,nullptr,nullptr),"MSI flags");
     check(MsiSummaryInfoPersist(summary.h),"MSI persist");check(MsiDatabaseCommit(db.h),"MSI commit");
+}
+inline int sharedTest(){
+    W key=guid(),shared=guid(),a=L"{"+guid()+L"}",b=L"{"+guid()+L"}";
+    CharUpperBuffW(a.data(),DWORD(a.size()));CharUpperBuffW(b.data(),DWORD(b.size()));
+    auto temp=fs::temp_directory_path(),base=temp/(L"IT-Test-"+key),dest=temp/(L"IT-Msi-"+key);
+    if(!fs::create_directory(base)||fs::exists(dest))return 1;
+    MsiSetInternalUI(INSTALLUILEVEL_NONE,nullptr);
+    struct Cleanup {
+        W a,b;fs::path src,target;
+        ~Cleanup(){
+            for(auto&p:{a,b})if(MsiQueryProductStateW(p.c_str())==INSTALLSTATE_DEFAULT)
+                MsiConfigureProductW(p.c_str(),INSTALLLEVEL_DEFAULT,INSTALLSTATE_ABSENT);
+            std::error_code ec;fs::remove_all(src,ec);fs::remove_all(target,ec);
+        }
+    } cleanup{a,b,base,dest};
+    std::ofstream(base/L"ITPROOF.TXT",std::ios::binary)<<"sample";
+    auto pa=base/L"A.msi",pb=base/L"B.msi";
+    buildMsi(pa,key,a,shared);buildMsi(pb,key,b,shared);
+    Package first(pa.wstring());
+    check(MsiInstallProductW(pa.c_str(),L"REBOOT=ReallySuppress"),"install A");
+    check(MsiInstallProductW(pb.c_str(),L"REBOOT=ReallySuppress"),"install B");
+    Report report;first.check(report.rows);reconcile(report.rows);
+    bool sharedSeen=false;
+    for(auto&r:report.rows)if(r.group==file&&r.reason.starts_with(L"Dùng chung"))sharedSeen=true;
+    check(MsiConfigureProductW(a.c_str(),INSTALLLEVEL_DEFAULT,INSTALLSTATE_ABSENT),"remove A");
+    report.rescan();bool retained=false;
+    for(auto&r:report.rows)if(r.group==L"Đối chiếu"&&r.result==L"Có thể dùng chung")retained=true;
+    bool present=fs::exists(dest/L"ITPROOF.TXT")&&MsiQueryProductStateW(b.c_str())==INSTALLSTATE_DEFAULT;
+    std::cout<<"T07 shared before="<<sharedSeen<<" retained="<<retained<<" B installed and file present="<<present<<std::endl;
+    check(MsiConfigureProductW(b.c_str(),INSTALLLEVEL_DEFAULT,INSTALLSTATE_ABSENT),"remove B");
+    return sharedSeen&&retained&&present?0:1;
 }
 inline int msiTest(bool chain=false){
     W key=guid(),product=L"{"+guid()+L"}";CharUpperBuffW(product.data(),DWORD(product.size()));

@@ -1,6 +1,7 @@
 #include "../src/engine.hpp"
 #include "msi.hpp"
 #include "network.hpp"
+#include "measure.hpp"
 #include <iostream>
 using namespace it;
 struct Fixture {
@@ -57,6 +58,13 @@ int lifecycle(const W&fixture){
     auto saved=writeReports(root,rows,true,true);
     if(!fs::exists(saved/L"report.html")||!fs::exists(saved/L"report.json"))return 21;
     std::cout<<"T12 partial database readable and T14 report write passed\n";
+    {
+        Session guard([](Row){});
+        guard.prepare();bool blocked=false;
+        try{guard.launch(fixture,L"main "+f.key,[]{return false;});}catch(...){blocked=true;}
+        if(!blocked||guard.active||fs::exists(f.base/L"main.marker"))return 25;
+    }
+    std::cout<<"T10 refused validation did not launch fixture passed\n";
     Snapshot before;before.capture();
     {
         Session s([&](Row row){rows.emplace_back(std::move(row));});
@@ -119,6 +127,8 @@ int wmain(int argc,wchar_t**argv){
         if(argc==2&&W(argv[1])==L"x86")fixture=(fs::path(exe()).parent_path()/L"fixture32.exe").wstring();
         Selection selected(fixture);if(!selected.same()||selected.hash.size()!=64)return 11;selected.lock.reset();
         if(argc==2&&W(argv[1])==L"network")return networkTest(fixture);
+        if(argc==2&&W(argv[1])==L"measure")return it::testing::benchmark(fixture);
+        if(argc==2&&W(argv[1])==L"shared")return it::testing::sharedTest();
         if(argc==2&&W(argv[1])==L"chain")return it::testing::msiTest(true);
         if(argc==2&&W(argv[1])==L"msi")return it::testing::msiTest();
         if(argc==2&&W(argv[1])==L"lifecycle")return lifecycle(fixture);

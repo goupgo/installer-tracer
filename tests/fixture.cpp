@@ -17,14 +17,18 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
         if(argc!=3||!validKey(argv[2]))return 2;
         W key=argv[2],mode=argv[1],folder=L"IT-Test-"+key;
         fs::path base=fs::temp_directory_path()/folder;
-        if(!fs::is_directory(base)||!std::set<W>{L"main",L"B",L"C",L"noise",L"fast",L"child",L"network",L"linger",L"stageA",L"stageB",L"stageC",L"app"}.count(mode))return 3;
+        if(!fs::is_directory(base)||!std::set<W>{L"main",L"B",L"C",L"noise",L"fast",L"child",L"network",L"batch",L"linger",L"stageA",L"stageB",L"stageC",L"app"}.count(mode))return 3;
         writeFile(base/(mode+L".marker"));
+        if(mode==L"batch"){
+            for(int i=0;i<100;i++)writeFile(base/(num(i)+L".txt"));
+            return 0;
+        }
         if(mode==L"stageA"){
             fs::copy_file(exe(),base/L"stage-B.exe");
             startExe((base/L"stage-B.exe").wstring(),L"stageB "+key,false,SW_HIDE);
         }
         if(mode==L"stageB"){
-            Sleep(350);startExe(exe(),L"stageC "+key,false,SW_HIDE);
+            Sleep(16500);startExe(exe(),L"stageC "+key,false,SW_HIDE);
         }
         if(mode==L"stageC"){
             wchar_t sys[1024]{};GetSystemDirectoryW(sys,1024);

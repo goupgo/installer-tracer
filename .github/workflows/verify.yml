@@ -58,6 +58,14 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: python tests/policy.py
+      - name: Check two MSI products sharing one component
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: ./bin/windows.exe shared
+      - name: Five alternating timing pairs on a local fixture
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: ./bin/windows.exe measure
       - name: Twenty independent captures
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh

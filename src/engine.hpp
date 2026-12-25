@@ -45,6 +45,7 @@ struct Report {
 struct Control {
     std::atomic<bool> stop{false},hold{false},busy{false};
     std::atomic<unsigned> extra{0},minutes{60};
+    W compareFile;
     std::atomic<U> maxBytes{512ull<<20};
     std::mutex m;W status;
     void say(W s){std::lock_guard guard(m);status=std::move(s);}
@@ -67,6 +68,11 @@ inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,con
         input.publisher+L" · "+version()+L" · InstallTracker 0.1 · "+now(),L"",0,input.size});
     db.save(rows,0);size_t saved=rows.size();
     ctl.say(L"Đang đọc cấu hình ban đầu…");
+    std::map<W,Observation> initial;
+    if(!ctl.compareFile.empty()){
+        auto old=observe(ctl.compareFile);
+        if(old.size>=0&&!old.id.empty())initial.emplace(lower(ctl.compareFile),old);
+    }
     Snapshot before;before.capture();Package package(input.path);
     if(ctl.stop)throw std::runtime_error("cancel");
     U procs=0,files=0,registry=0,ram=0;bool overflow=false,rootEnded=false;
@@ -151,7 +157,7 @@ inline void runCapture(HWND parent,Control&ctl,Report&report,Selection&input,con
         r.reason=L"Mã trả về Windows Installer · "+msiResult(std::stoul(r.result));
     }
     if(!before.gaps.empty()||!after.gaps.empty())missing=true;
-    reconcile(rows);
+    reconcile(rows,initial);
     report.partial=missing;db.save(rows,0,true,missing,report.reason);
 }
 }

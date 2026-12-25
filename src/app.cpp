@@ -10,7 +10,7 @@
 namespace it {
 constexpr wchar_t cls[]=L"InstallTracker.Main.01";
 constexpr UINT doneMsg=WM_APP+12;
-enum ID{pick=101,track,normal,cancel,folder,addVerb,removeVerb,history,exportFile,rescan,erase,stopNow,more,hold,extend,query,table,detail,header,sub,status,location,scope};
+enum ID{pick=101,track,normal,cancel,folder,addVerb,removeVerb,history,exportFile,rescan,erase,stopNow,more,hold,extend,query,table,detail,header,sub,status,location,scope,prior};
 inline W getText(HWND h){
     W s(GetWindowTextLengthW(h)+1,0);s.resize(GetWindowTextW(h,s.data(),int(s.size())));return s;
 }
@@ -20,13 +20,13 @@ inline void tell(HWND owner,const W&s,UINT flags=MB_ICONINFORMATION){
 inline bool confirm(HWND owner,const W&s){
     return MessageBoxW(owner,s.c_str(),L"InstallTracker",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)==IDYES;
 }
-inline W dialog(HWND owner,bool dir,const fs::path&base={},bool logs=false){
+inline W dialog(HWND owner,bool dir,const fs::path&base={},bool logs=false,bool any=false){
     IFileOpenDialog* dlg=nullptr;
     if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg))))return {};
     FILEOPENDIALOGOPTIONS flags{};dlg->GetOptions(&flags);
     dlg->SetOptions(flags|FOS_FORCEFILESYSTEM|FOS_DONTADDTORECENT|(dir?FOS_PICKFOLDERS:FOS_FILEMUSTEXIST));
     COMDLG_FILTERSPEC types[]={ {L"Bộ cài Windows",L"*.exe;*.msi"},{L"Phiên InstallTracker",L"*.itdb"} };
-    if(!dir)dlg->SetFileTypes(1,&types[logs?1:0]);
+    if(!dir&&!any)dlg->SetFileTypes(1,&types[logs?1:0]);
     IShellItem* item=nullptr;
     if(!base.empty()&&SUCCEEDED(SHCreateItemFromParsingName(base.c_str(),nullptr,IID_PPV_ARGS(&item)))){
         dlg->SetFolder(item);item->Release();item=nullptr;
@@ -70,7 +70,7 @@ struct App {
         place(history,625,64,112,36);place(folder,743,64,130,36);
         place(addVerb,879,64,118,36);place(removeVerb,1003,64,108,36);
         place(stopNow,24,64,190,36);place(more,222,64,180,36);place(hold,410,64,200,36);place(extend,618,64,210,36);
-        place(status,26,114,w-52,102);place(location,26,220,w-52,24);
+        place(status,26,114,w-52,102);place(location,26,220,w-260,24);place(prior,w-224,214,200,32);
         place(scope,24,255,174,230);place(query,207,256,w-675,29);
         place(rescan,w-456,252,113,36);place(exportFile,w-336,252,165,36);place(erase,w-164,252,140,36);
         place(table,24,300,w-48,h-436);place(detail,24,h-124,w-48,106);
@@ -83,7 +83,7 @@ struct App {
         make(status,L"EDIT",L"",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_TABSTOP);
         make(detail,L"EDIT",L"",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_TABSTOP|WS_BORDER);
         for(auto &[id,text]:std::vector<std::pair<ID,W>>{
-            {pick,L"Chọn tệp…"},{track,L"Theo dõi và cài đặt"},{normal,L"Chạy bình thường"},{cancel,L"Hủy"},
+            {prior,L"Tệp có sẵn cần so sánh…"},{pick,L"Chọn tệp…"},{track,L"Theo dõi và cài đặt"},{normal,L"Chạy bình thường"},{cancel,L"Hủy"},
             {folder,L"Thư mục lưu…"},{addVerb,L"Thêm menu"},{removeVerb,L"Gỡ menu"},
             {history,L"Lịch sử…"},{rescan,L"Quét lại"},{exportFile,L"Xuất báo cáo…"},{erase,L"Xóa phiên"},
             {stopNow,L"Dừng và lưu"},{more,L"Ghi thêm 60 giây"},{hold,L"Đến khi tôi dừng"},{extend,L"Gia hạn lên 120 phút"}})
@@ -148,10 +148,10 @@ struct App {
         }
         for(int i=stopNow;i<=extend;i++)ShowWindow(c[i],recording?SW_SHOW:SW_HIDE);
         for(int i=exportFile;i<=erase;i++)EnableWindow(c[i],!busy&&!report.rows.empty());
-        EnableWindow(c[track],!busy&&!!target);EnableWindow(c[normal],!busy&&!!target);
+        EnableWindow(c[prior],!busy);EnableWindow(c[track],!busy&&!!target);EnableWindow(c[normal],!busy&&!!target);
         EnableWindow(c[cancel],!recording&&(busy||!!target));
         EnableWindow(c[extend],ctl.minutes<120);EnableWindow(c[stopNow],!ctl.stop);
-        SetWindowTextW(c[location],(L"Lịch sử  ·  "+dir.wstring()+L"      |      Dữ liệu chỉ lưu cục bộ").c_str());
+        SetWindowTextW(c[location],(L"Lịch sử  ·  "+dir.wstring()+(ctl.compareFile.empty()?W(L"      |      Chỉ lưu cục bộ"):L"     |     So sánh "+ctl.compareFile)).c_str());
         if(busy){SetWindowTextW(c[status],ctl.read().c_str());return;}
         W text=L"Chọn một tệp EXE hoặc MSI để xem thông tin trước khi chạy.\r\nChỉ bộ ghi yêu cầu quyền quản trị. Bộ cài tự yêu cầu quyền theo quy tắc Windows.\r\nĐây là cài đặt thật. Hãy dùng máy ảo để thử phần mềm chưa tin cậy.";
         if(target)text=target->path+L"\r\n"+(target->msi?L"MSI":L"EXE")+L"   ·   "+num(target->size)+L" byte   ·   "+target->publisher+L"   ·   "+target->sign+
@@ -182,6 +182,7 @@ struct App {
     void complete(){
         if(worker.joinable())worker.join();
         bool showError=!error.empty()&&(recording||!ctl.stop);
+        if(recording)ctl.compareFile.clear();
         ctl.busy=false;recording=false;
         SendMessageW(c[scope],CB_SETCURSEL,0,0);SetWindowTextW(c[query],L"");refresh();
         if(showError)tell(window,error,MB_ICONERROR);
@@ -195,6 +196,14 @@ struct App {
         if(ctl.busy)return;
         switch(id){
             case pick:select(dialog(window,false));break;
+            case prior:{
+                if(!ctl.compareFile.empty()&&confirm(window,L"Bỏ tệp đối chiếu đang chọn?"))ctl.compareFile.clear();
+                else {
+                    auto p=dialog(window,false,{},false,true);
+                    if(!p.empty()&&plain(p))ctl.compareFile=p;
+                }
+                refresh();break;
+            }
             case track:
                 if(target)work([this]{
                     report={};runCapture(window,ctl,report,*target,dir);target.reset();
