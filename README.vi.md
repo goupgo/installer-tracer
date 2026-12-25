@@ -1,10 +1,16 @@
 # InstallTracker
 
-[English](README.md) · [Kết quả T01–T23](docs/validation.md) · [Thiết kế và giới hạn](docs/design.md) · [Giấy phép](LICENSE)
+[English](README.md) · [InstallTracker 0.1.1 và Discord](docs/discord.md) · [Kết quả T01–T23 của bản 0.1](docs/validation.md) · [Thiết kế và giới hạn](docs/design.md) · [Giấy phép](LICENSE)
 
 **Bản thử nghiệm cho máy ảo Windows x64.** Chương trình chưa ký số. Các bài thử tự động chạy trên Windows Server. Chưa xác minh đầy đủ thao tác chuột phải và hộp thoại nâng quyền trên Windows 11. Ca kiểm tra lần ghi sổ đăng ký bị từ chối vẫn lỗi.
 
 ## Theo dõi một lần cài
+
+**Nếu đang dùng bản 0.1**, hãy lưu phiên đang ghi, đóng cửa sổ cũ và giải nén bản 0.1.1 vào thư mục riêng. Mở bản mới và bấm **Thêm menu** một lần để lệnh chuột phải trỏ đến đúng tệp mới. Thao tác này giữ nguyên lịch sử cài đặt.
+
+**Cách thử mà chưa cài phần mềm** — Để cửa sổ 0.1.1 mở, bấm chuột phải vào bộ cài và chọn **Cài đặt và theo dõi**. Đợi thông tin tệp hiện ra và hai nút chạy sáng lên. Bấm **Hủy** để dừng ở đây. Khi chương trình đang bận hoặc đang ghi, lệnh chỉ đưa cửa sổ lên trước và giữ nguyên phiên hiện tại.
+
+### Bắt đầu phiên
 
 1. Giải nén vào thư mục riêng, giữ cả tệp giấy phép và tệp đối chiếu SHA-256. SHA-256 là mã nhận diện nội dung tệp. Dùng lệnh bên dưới để kiểm tra tệp chạy trong thư mục vừa giải nén.
 2. Mở InstallTracker.exe bằng quyền người dùng thông thường. Giữ nguyên các biện pháp bảo vệ của Windows. Không bỏ qua cảnh báo an toàn để chạy tệp chưa xác minh.

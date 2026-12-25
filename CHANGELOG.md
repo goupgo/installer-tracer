@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased · 0.1.1 evaluation
+
+- Forward a local EXE or MSI selection to the idle desktop instance. The user still chooses whether to run the file. A busy recorder keeps its current target.
+- Exercise the native window procedure with two processes, a Unicode path and the signed public Discord installer. Use the desktop aggregation and limits for the isolated capture check. See [evidence and remaining gaps](docs/discord.md).
+
 ## Unreleased · 0.1 evaluation
 
 - Added the Vietnamese Win32 desktop, optional per-user Explorer verbs, SHA-256 and offline signature inspection.
