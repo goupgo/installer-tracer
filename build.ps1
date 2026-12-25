@@ -1,4 +1,4 @@
-param([switch]$OnlyTests,[switch]$SelectionTests)
+param([switch]$UpgradeTests,[switch]$OnlyTests,[switch]$SelectionTests)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -10,6 +10,13 @@ New-Item -ItemType Directory -Force bin | Out-Null
 function Build-Program($src,$name,$subsystem) {
     & cl.exe /nologo /O2 /MT /EHsc /std:c++20 /utf-8 /W3 /permissive- /guard:cf /DUNICODE /D_UNICODE "/Fobin\$name.obj" "/Febin\$name.exe" $src /link /DYNAMICBASE /NXCOMPAT "/SUBSYSTEM:$subsystem"
     if ($LASTEXITCODE) { throw "Compilation failed for $name" }
+}
+if ($UpgradeTests) {
+    Build-Program src/app.cpp InstallTracker WINDOWS
+    Build-Program tests/upgrade.cpp upgrade CONSOLE
+    Build-Program tests/fixture.cpp fixture WINDOWS
+    Build-Program tests/selection.cpp selection CONSOLE
+    return
 }
 if ($SelectionTests) {
     Build-Program src/app.cpp InstallTracker WINDOWS

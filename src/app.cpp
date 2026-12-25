@@ -7,10 +7,11 @@
 #pragma comment(lib,"uxtheme")
 #pragma comment(lib,"uuid")
 #pragma comment(linker,"/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
+#include "upgrade.hpp"
 namespace it {
 constexpr wchar_t cls[]=L"InstallTracker.Main.01";
 constexpr UINT doneMsg=WM_APP+12;
-enum ID{pick=101,track,normal,cancel,folder,addVerb,removeVerb,history,exportFile,rescan,erase,stopNow,more,hold,extend,query,table,detail,header,sub,status,location,scope,prior};
+enum ID{pick=101,track,normal,cancel,folder,addVerb,removeVerb,history,exportFile,rescan,erase,stopNow,more,hold,extend,query,table,detail,header,sub,status,location,scope,prior,maintain};
 inline W getText(HWND h){
     W s(GetWindowTextLengthW(h)+1,0);s.resize(GetWindowTextW(h,s.data(),int(s.size())));return s;
 }
@@ -38,6 +39,9 @@ inline W dialog(HWND owner,bool dir,const fs::path&base={},bool logs=false,bool 
     }
     dlg->Release();return s;
 }
+}
+#include "upgrade_ui.hpp"
+namespace it {
 struct App {
     HWND window=nullptr;
     HWND c[160]{};
@@ -65,7 +69,7 @@ struct App {
     void place(ID id,int x,int y,int w,int h){MoveWindow(c[id],px(x),px(y),px(w),px(h),TRUE);}
     void layout(){
         RECT r{};GetClientRect(window,&r);int w=MulDiv(r.right,96,dpi),h=MulDiv(r.bottom,96,dpi);
-        place(header,24,14,265,38);place(sub,295,23,w-319,24);
+        place(header,24,14,265,38);place(sub,295,23,w-510,24);place(maintain,w-202,12,178,35);
         place(pick,24,64,116,36);place(track,146,64,201,36);place(normal,353,64,171,36);place(cancel,530,64,84,36);
         place(history,625,64,112,36);place(folder,743,64,130,36);
         place(addVerb,879,64,118,36);place(removeVerb,1003,64,108,36);
@@ -78,12 +82,12 @@ struct App {
     void init(){
         dpi=GetDpiForWindow(window);font=type(15,400);bold=type(15,600);title=type(27,650);
         make(header,L"STATIC",L"InstallTracker",SS_NOPREFIX,title);
-        make(sub,L"STATIC",L"Theo dõi cài đặt trên Windows    /    Bản thử nghiệm 0.1.1",SS_NOPREFIX,bold);
+        make(sub,L"STATIC",L"Theo dõi cài đặt trên Windows    /    Bản thử nghiệm 0.2",SS_NOPREFIX,bold);
         make(location,L"STATIC",L"",SS_PATHELLIPSIS|SS_NOPREFIX);
         make(status,L"EDIT",L"",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_TABSTOP);
         make(detail,L"EDIT",L"",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_TABSTOP|WS_BORDER);
         for(auto &[id,text]:std::vector<std::pair<ID,W>>{
-            {prior,L"Tệp có sẵn cần so sánh…"},{pick,L"Chọn tệp…"},{track,L"Theo dõi và cài đặt"},{normal,L"Chạy bình thường"},{cancel,L"Hủy"},
+            {maintain,L"Nâng cấp 0.2…"},{prior,L"Tệp có sẵn cần so sánh…"},{pick,L"Chọn tệp…"},{track,L"Theo dõi và cài đặt"},{normal,L"Chạy bình thường"},{cancel,L"Hủy"},
             {folder,L"Thư mục lưu…"},{addVerb,L"Thêm menu"},{removeVerb,L"Gỡ menu"},
             {history,L"Lịch sử…"},{rescan,L"Quét lại"},{exportFile,L"Xuất báo cáo…"},{erase,L"Xóa phiên"},
             {stopNow,L"Dừng và lưu"},{more,L"Ghi thêm 60 giây"},{hold,L"Đến khi tôi dừng"},{extend,L"Gia hạn lên 120 phút"}})
@@ -148,7 +152,7 @@ struct App {
         }
         for(int i=stopNow;i<=extend;i++)ShowWindow(c[i],recording?SW_SHOW:SW_HIDE);
         for(int i=exportFile;i<=erase;i++)EnableWindow(c[i],!busy&&!report.rows.empty());
-        EnableWindow(c[prior],!busy);EnableWindow(c[track],!busy&&!!target);EnableWindow(c[normal],!busy&&!!target);
+        EnableWindow(c[maintain],!busy);EnableWindow(c[prior],!busy);EnableWindow(c[track],!busy&&!!target);EnableWindow(c[normal],!busy&&!!target);
         EnableWindow(c[cancel],!recording&&(busy||!!target));
         EnableWindow(c[extend],ctl.minutes<120);EnableWindow(c[stopNow],!ctl.stop);
         SetWindowTextW(c[location],(L"Lịch sử  ·  "+dir.wstring()+(ctl.compareFile.empty()?W(L"      |      Chỉ lưu cục bộ"):L"     |     So sánh "+ctl.compareFile)).c_str());
@@ -197,6 +201,12 @@ struct App {
         if(id==extend){ctl.minutes=120;EnableWindow(c[extend],FALSE);return;}
         if(ctl.busy)return;
         switch(id){
+            case maintain:
+                if(upgrade(window,dir,false)){
+                    if(!report.path.empty()&&!fs::exists(report.path)){report={};filter();}
+                    interrupted=findInterrupted(dir);refresh();
+                }
+                break;
             case pick:select(dialog(window,false));break;
             case prior:{
                 if(!ctl.compareFile.empty()&&confirm(window,L"Bỏ tệp đối chiếu đang chọn?"))ctl.compareFile.clear();
@@ -375,6 +385,8 @@ inline int ui(int argc,wchar_t**argv){
     if(!h)return 6;
     ShowWindow(h,SW_SHOW);UpdateWindow(h);
     if(argc==2)app.select(argv[1]);
+    else try{if(upgrade(h,app.dir,true)){app.interrupted=findInterrupted(app.dir);app.refresh();}}
+    catch(...){tell(h,L"Không thể kiểm tra bản cũ. Có thể chọn Nâng cấp để kiểm tra thủ công.");}
     MSG msg{};
     while(GetMessageW(&msg,nullptr,0,0)>0)if(!IsDialogMessageW(h,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}
     return 0;

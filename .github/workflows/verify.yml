@@ -1,7 +1,7 @@
 name: Verify InstallTracker
 on:
   push:
-    branches: [main, feature/install-tracker, fix/explorer-selection]
+    branches: [main, feature/install-tracker, fix/explorer-selection, feature/self-upgrade]
     paths-ignore: ['docs/**', '*.md']
   pull_request:
     branches: [main]
@@ -13,6 +13,43 @@ concurrency:
   group: verify-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  upgrade:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/self-upgrade'
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build the desktop and selection harness
+        shell: pwsh
+        run: ./build.ps1 -UpgradeTests
+      - name: Check protected history and recovery
+        shell: pwsh
+        run: ./bin/upgrade.exe
+      - name: Check forwarding between processes with a local fixture
+        shell: pwsh
+        run: |
+          Copy-Item bin/fixture.exe 'bin/Bộ cài (1).exe'
+          ./bin/selection.exe --select 'bin/Bộ cài (1).exe'
+          if ($LASTEXITCODE) { throw "Selection result $LASTEXITCODE" }
+      - name: Package only the tested observer before the vendor install
+        shell: pwsh
+        run: |
+          $hash=(Get-FileHash bin/InstallTracker.exe -Algorithm SHA256).Hash
+          Write-Host "OBSERVER SHA256 $hash"
+          "$hash  InstallTracker.exe" | Set-Content bin/SHA256SUMS -Encoding ascii
+          Copy-Item LICENSE bin/LICENSE
+      - name: Keep unsigned preview isolated from third-party files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: InstallTracker-0.2-win-x64
+          path: |
+            bin/InstallTracker.exe
+            bin/LICENSE
+            bin/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
   selection:
     if: github.event_name == 'push' && github.ref == 'refs/heads/fix/explorer-selection'
     runs-on: windows-2025
@@ -52,7 +89,7 @@ jobs:
         timeout-minutes: 6
         run: ./tests/discord.ps1
   windows:
-    if: github.ref != 'refs/heads/fix/explorer-selection' && (github.event_name != 'pull_request' || (github.head_ref != 'feature/install-tracker' && github.head_ref != 'fix/explorer-selection') || github.event.pull_request.head.repo.full_name != github.repository)
+    if: github.ref != 'refs/heads/feature/self-upgrade' && github.ref != 'refs/heads/fix/explorer-selection' && (github.event_name != 'pull_request' || (github.head_ref != 'feature/install-tracker' && github.head_ref != 'fix/explorer-selection' && github.head_ref != 'feature/self-upgrade') || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: windows-2025
     timeout-minutes: 25
     steps:
